@@ -17,8 +17,15 @@ type Props = {
   onCancel: () => void;
 };
 
-function admin(value: number) {
+export function groupAdmin(value: number) {
   return value === 1 ? "ENA" : value === 0 ? "DIS" : "미확인";
+}
+
+// An older / basic read can lack the operational table altogether. Never
+// substitute the candidate config or group membership for the Real status.
+export function realOperation(value?: string) {
+  if (value == null) return "미수집";
+  return value === "ENA" || value === "DIS" ? value : "미확인";
 }
 
 function fact(value?: string) {
@@ -59,7 +66,7 @@ export function AlteonControlPanel({
   if (!known) locks.add("선택한 범위의 운영 상태를 먼저 수집해 주세요.");
   if (!rows.length) locks.add("영향을 받는 서비스가 확인되지 않았습니다.");
   const allowed = plan.allowed && !locks.size;
-  const action = known ? admin(desired) : "변경";
+  const action = known ? groupAdmin(desired) : "변경";
   const scopeName = scope === "group" ? "선택 그룹" : "서버 전체";
   const role = { owner: "총괄 관리자", operator: "운영자", viewer: "조회자" }[account.role];
   // Acknowledgement belongs to one reviewed snapshot, target and operation.
@@ -99,18 +106,21 @@ export function AlteonControlPanel({
         </div>
         <div className="alc-intent" aria-live="polite">
           <strong>{scopeName} 운영 상태</strong>
-          <span>{admin(expected)}</span>
+          <span>{scope === "real" ? realOperation(member.operReal) : groupAdmin(expected)}</span>
           {known && <><ArrowRight size={16} /><b className={desired ? "alc-ena" : "alc-dis"}>{action}</b></>}
         </div>
         <p className="alc-facts">
-          그룹 관리 {admin(member.enabled)} · 서버 운영 {fact(member.operReal)} ·
-          서버 후보 설정 {fact(member.realAdmin)}<br />
-          그룹 동작 {fact(member.groupRuntime)} · 서비스 Health {fact(member.health)}
+          그룹 관리 {groupAdmin(member.enabled)} · Real 운영 {realOperation(member.operReal)} ·
+          Real 후보 설정 {fact(member.realAdmin)}<br />
+          그룹 동작 {member.groupRuntime == null ? "미수집" : fact(member.groupRuntime)} · 서비스 Health {fact(member.health)}
           {!device.restricted && <> · HA {fact(device.haRole)}</>}
           <br />수집 기준 {Number.isFinite(checkedAt)
             ? new Date(checkedAt).toLocaleString("ko-KR", {timeZone: "Asia/Seoul"}) + " KST"
             : "미확인"}
         </p>
+        {member.operReal == null && !device.restricted && (
+          <p className="alc-facts">Real 운영 상태가 수집되지 않았습니다. PC 도우미에서 ‘Real 운영 조회’와 ‘웹 연결’을 선택해 조회한 뒤 웹에서 다시 수집하세요.</p>
+        )}
 
         {!allowed && (
           <section className="alc-lock" role="status">
@@ -132,18 +142,26 @@ export function AlteonControlPanel({
           {device.restricted && <p>권한 범위 밖의 서비스는 목록과 집계에서 제외됩니다.</p>}
           {(!!rows.length || !!unmapped.length) && (
             <ul aria-label="서비스별 영향과 대체 서버">
-              {rows.map(({ service: s, member: m, alternatives }) => (
-                <li key={m.id}>
-                  <div>
-                    <strong>{s.name}</strong>
-                    <span>{s.protocol} {endpoint(s.vip, s.port)} → {endpoint(m.ip, m.port)}</span>
-                    <span>그룹 {fact(s.group)} · 관리 {admin(m.enabled)} · Health {fact(m.health)}</span>
-                  </div>
-                  <b className={alternatives === 0 ? "alc-dis" : ""}>
-                    정상 대체 {alternatives >= 0 ? `${alternatives}대` : "미확인"}
-                  </b>
-                </li>
-              ))}
+              {rows.map(({ service: s, member: m, alternatives }) => {
+                // A read-only snapshot excludes locked peers from the control
+                // policy count. It does not prove that there are zero backups.
+                const verified = alternatives >= 0 && !m.blocked && !device.restricted && device.writable &&
+                  device.status === "healthy" && !device.stale && !device.error &&
+                  device.alteon?.control === "approved-v1";
+                return (
+                  <li key={m.id}>
+                    <div>
+                      <strong>{s.name}</strong>
+                      <span>{s.protocol} {endpoint(s.vip, s.port)} → {endpoint(m.ip, m.port)}</span>
+                      <span>그룹 {fact(s.group)} · 그룹 관리 {groupAdmin(m.enabled)} · Real 운영 {realOperation(m.operReal)}</span>
+                      <span>그룹 동작 {m.groupRuntime == null ? "미수집" : fact(m.groupRuntime)} · Health {fact(m.health)}</span>
+                    </div>
+                    <b className={verified && alternatives === 0 ? "alc-dis" : ""}>
+                      정상 대체 {verified ? `${alternatives}대` : "미확인"}
+                    </b>
+                  </li>
+                );
+              })}
               {unmapped.map(s => (
                 <li key={s.id}>
                   <div><strong>{s.name}</strong><span>{s.protocol} {endpoint(s.vip, s.port)}</span></div>

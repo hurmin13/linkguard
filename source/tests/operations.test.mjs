@@ -8,6 +8,7 @@ import {
   mbps,
   prometheus,
   report,
+  availability,
 } from "../lib/operations.ts";
 const svc = {
   deviceId: "d1",
@@ -38,6 +39,19 @@ const state = {
   services: [svc],
   members: [member, { ...member, id: "m2", name: "member2", ip: "192.0.2.12" }],
 };
+test("Alteon operation, group status and Health remain independent", () => {
+  const m = {...member,realAdmin:"ENA",operReal:"ENA",groupRuntime:"running"};
+  assert.equal(availability(m),"up");
+  assert.equal(availability({...m,operReal:"DIS"}),"disabled");
+  assert.equal(availability({...m,enabled:0}),"disabled");
+  assert.equal(availability({...m,groupRuntime:"failed",health:"down"}),"down");
+  assert.equal(availability({...m,operReal:undefined}),"unknown");
+  assert.equal(availability({...m,operReal:"미확인"}),"unknown");
+  assert.equal(availability({...m,groupRuntime:undefined}),"unknown");
+  assert.equal(availability(member),"up");
+  const [r]=report({...state,members:[{...m,operReal:"DIS"},{...m,id:"m2",health:"down"}]});
+  assert.deepEqual([r.up,r.down,r.disabled,r.unknown],[0,1,1,0]);
+});
 test("rates use counter delta in bits and reject resets, long gaps and missing values", () => {
   assert.equal(mbps("10000000000008000000", "10000000000000000000", 2000), 4);
   for (const args of [

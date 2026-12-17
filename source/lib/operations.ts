@@ -19,8 +19,19 @@ export function indexMembers(ms: Member[]) {
   }
   return byService;
 }
-export const isUp = (m: Member) => m.enabled === 1 && m.health === "up";
-export const isDown = (m: Member) => m.enabled === 1 && m.health === "down";
+type Observation = Pick<Member, "enabled" | "health" | "operReal" | "groupRuntime" | "realAdmin">;
+export function availability(m: Observation) {
+  if (m.enabled === 0 || m.operReal === "DIS") return "disabled";
+  if (m.enabled !== 1) return "unknown";
+  if (m.realAdmin != null || m.groupRuntime != null || m.operReal != null) {
+    if (m.operReal !== "ENA") return "unknown";
+    if (m.health === "down" || m.groupRuntime === "failed") return "down";
+    return m.health === "up" && m.groupRuntime === "running" ? "up" : "unknown";
+  }
+  return m.health === "up" || m.health === "down" ? m.health : "unknown";
+}
+export const isUp = (m: Observation) => availability(m) === "up";
+export const isDown = (m: Observation) => availability(m) === "down";
 export const endpoint = (ip: string, port: number) =>
   (ip.includes(":") ? "[" + ip + "]" : ip) + ":" + (port || "*");
 export function currentSessions(s: Service, members: Member[]) {
@@ -142,7 +153,7 @@ export function incidents(
       up = ms.filter(isUp).length,
       down = ms.filter(isDown);
     const unknown = ms.filter(
-      (m) => m.enabled < 0 || (m.enabled === 1 && m.health === "unknown"),
+      (m) => availability(m) === "unknown",
     ).length;
     const add = (
       tag: string,
@@ -173,7 +184,7 @@ export function incidents(
         (device.vendor === "Alteon" && device.source==="live" ? "그룹 ENA 중 Health down " : "장애 ") +
           down.length +
           "개 · 비활성 " +
-          ms.filter((m) => m.enabled === 0).length +
+          ms.filter((m) => availability(m) === "disabled").length +
           "개",
       );
     else if (down.length)
@@ -334,7 +345,7 @@ export function report(state: Pick<State, "devices" | "services" | "members">) {
       rows = ms.get(s.id) || [];
     const up = rows.filter(isUp).length,
       down = rows.filter(isDown).length,
-      disabled = rows.filter((m) => m.enabled === 0).length;
+      disabled = rows.filter((m) => availability(m) === "disabled").length;
     return {
       device: d.name,
       deviceId: d.id,

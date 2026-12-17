@@ -419,7 +419,9 @@ function MapView({ state, selected, openService, openDevice }: Props) {
                         : m.health.toUpperCase()}
                     </span>
                     <small>
+                      {d.vendor === "Alteon" && d.source === "live" && "그룹 "}
                       {m.enabled === 1 ? "ENA" : m.enabled === 0 ? "DIS" : "—"}
+                      {d.vendor === "Alteon" && d.source === "live" && <> · Real {m.operReal ?? "미수집"}</>}
                     </small>
                   </div>
                 </button>
@@ -434,7 +436,8 @@ function MapView({ state, selected, openService, openDevice }: Props) {
               ["SNAT", s.snat],
               ["그룹 참조", s.group ? samePool.length + "개" : "—"],
               ...(d.vendor === "Alteon" && d.source === "live" && target ? [
-                ["Real 관리",target.realAdmin || "미확인"],
+                ["Real 운영",target.operReal ?? "미수집"],
+                ["Real 후보 설정",target.realAdmin || "미확인"],
                 ["그룹 관리",target.enabled===1?"ENA":target.enabled===0?"DIS":"미확인"],
                 ["Health Check 설정",target.check || "미확인"],
                 ["운영 검사",target.runtimeCheck || "미확인"],
@@ -710,7 +713,7 @@ function EventView({ watch, goMap, openDevice }: Props) {
         {!filtered.length && <Empty>해당 조건에 맞는 이벤트가 없습니다.</Empty>}
       </div>
       <p className="op-foot">
-        정상 활성 수는 ENA이면서 헬스 체크가 UP인 멤버 수입니다. 미수집 값은
+        정상 활성 수는 ENA이면서 헬스 체크가 UP인 멤버 수입니다. Alteon은 그룹과 Real 운영이 모두 ENA이고 그룹 동작이 running이어야 합니다. 미수집 값은
         임계치 경보에서 제외합니다. HA 변경은 최근 24시간 이내의 수집 이력에서
         찾습니다.
       </p>

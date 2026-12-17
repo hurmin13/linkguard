@@ -62,7 +62,8 @@ import { Migration } from "./migration";
 import { Operations, useWatch } from "./operations";
 import { blockChange } from "@/lib/guards";
 import { RelayPanel, runRelay, jsonPost, labMode } from "./relay";
-import { AlteonControlPanel } from "./alteon-control-panel";
+import { AlteonControlPanel, groupAdmin, realOperation } from "./alteon-control-panel";
+import { availability as alteonAvailability } from "@/lib/operations";
 import { alteonCandidates, collectAlteon } from "@/lib/alteon";
 import { AlteonDetails } from "./alteon";
 import { AlteonPanel } from "./alteon-panel";
@@ -141,6 +142,7 @@ function Badge({ status }: { status: string }) {
     linksDown: ["수집 성공 · 링크 주의", "amber"],
     warning: ["주의", "amber"],
     offline: ["연결 끊김", "red"],
+    serviceDown: ["정상 활성 없음", "red"],
     stale: ["수집 지연", "amber"],
     unknown: ["미확인", "gray"],
     pending: ["연결 대기", "gray"],
@@ -165,6 +167,52 @@ function DeviceBadge({ device }: { device: Device }) {
   );
   return <Badge status={down ? "linksDown" : "collected"} />;
 }
+
+const liveAlteon = (d?: Device) => d?.vendor === "Alteon" && d.source === "live";
+const recentSnapshot = (d: Device) => d.status === "healthy" && !d.stale && !d.error;
+
+function alteonServiceStatus(members: Member[]) {
+  if (!members.length) return "unknown";
+  const states = new Set(members.map(alteonAvailability));
+  if (states.has("up")) return states.has("down") || states.has("unknown") ? "warning" : "healthy";
+  if (states.has("unknown")) return "unknown";
+  return states.has("down") ? "offline" : "disabled";
+}
+
+function counts(labels: string[]) {
+  const totals = new Map<string, number>();
+  for (const label of labels) totals.set(label, (totals.get(label) ?? 0) + 1);
+  return ["ENA", "DIS", "미확인", "미수집"]
+    .filter(label => totals.has(label))
+    .map(label => label + " " + totals.get(label))
+    .join(" · ");
+}
+
+function AlteonMembers({ device, members }: { device: Device; members: Member[] }) {
+  if (!members.length) return <span className="muted">서버 매핑 없음</span>;
+  const states = members.map(alteonAvailability);
+  const confirmed = states.filter(s => s === "up").length;
+  const recent = recentSnapshot(device);
+  return (
+    <>
+      <div className="server-bars">
+        {members.map((m, i) => (
+          <i key={m.id}
+            title={`${m.name} · ${m.ip}:${m.port} · 그룹 관리 ${groupAdmin(m.enabled)} · Real 운영 ${realOperation(m.operReal)} · Health ${m.health}`}
+            className={!recent ? "unknown" : states[i] === "up" ? "" : states[i]} />
+        ))}
+      </div>
+      <div>그룹 관리 {counts(members.map(m => groupAdmin(m.enabled)))}</div>
+      <div>Real 운영 {counts(members.map(m => realOperation(m.operReal)))}</div>
+      <small className="muted">
+        {!recent ? "이전 수집본" : states.includes("unknown") && !confirmed
+          ? "정상 활성 수 미확인"
+          : `정상 활성 ${confirmed} / ${members.length}${states.includes("unknown") ? " · 일부 미확인" : ""}`}
+      </small>
+    </>
+  );
+}
+
 function Empty({
   title = "표시할 항목이 없습니다",
   text = "검색 조건이나 할당된 관리 범위를 확인해 주세요.",
@@ -803,7 +851,9 @@ export default function Console() {
           d.source,
         ]),
       ];
-    if (type === "services")
+    if (type === "services") {
+      const devices = new Map(state.devices.map(d => [d.id, d]));
+      const includeAlteon = filteredServices.some(s => liveAlteon(devices.get(s.deviceId)));
       rows = [
         [
           "장비명",
@@ -815,32 +865,28 @@ export default function Console() {
           "서버명",
           "Real IP",
           "Real Port",
-          "관리 상태",
+          includeAlteon ? "관리 상태 (Alteon 그룹 관리)" : "관리 상태",
           "Health",
           "데이터",
+          ...(includeAlteon ? ["Real 운영", "Real 후보 설정", "그룹 동작", "수집 상태", "수집 시각 (UTC)"] : []),
         ],
-        ...filteredServices.flatMap((s) =>
-          state.members
-            .filter((m) => m.serviceId === s.id)
-            .map((m) => {
-              const d = state.devices.find((d) => d.id === s.deviceId);
-              return [
-                d?.name,
-                d?.vendor,
-                s.name,
-                s.vip,
-                s.port,
-                s.group || "",
-                m.name,
-                m.ip,
-                m.port,
-                m.enabled === -1 ? "미확인" : m.enabled ? "ENA" : "DIS",
-                m.health,
-                d?.source,
-              ];
-            }),
-        ),
+        ...filteredServices.flatMap((s) => {
+          const d = devices.get(s.deviceId);
+          return (byService.get(s.id) || []).map((m) => {
+            const row = [
+              d?.name, d?.vendor, s.name, s.vip, s.port, s.group || "",
+              m.name, m.ip, m.port, groupAdmin(m.enabled), m.health, d?.source,
+            ];
+            if (!includeAlteon) return row;
+            if (!d || !liveAlteon(d)) return [...row, "", "", "", "", ""];
+            return [
+              ...row, realOperation(m.operReal), m.realAdmin ?? "미수집", m.groupRuntime ?? "미수집",
+              recentSnapshot(d) ? "최근 수집본" : "이전 수집본", d.checkedAt ?? "",
+            ];
+          });
+        }),
       ];
+    }
     if (type === "audit")
       rows = [
         [
@@ -905,14 +951,10 @@ export default function Console() {
     byService.set(m.serviceId, group);
   }
   const serviceStatus = (s: Service) => {
-    if (
-      state?.devices.some(
-        (d) =>
-          d.id === s.deviceId && d.source !== "demo" && d.status !== "healthy",
-      )
-    )
-      return "unknown";
+    const d = state?.devices.find(d => d.id === s.deviceId);
     const ms = byService.get(s.id) || [];
+    if (d && liveAlteon(d)) return recentSnapshot(d) ? alteonServiceStatus(ms) : "unknown";
+    if (d && d.source !== "demo" && d.status !== "healthy") return "unknown";
     if (
       !ms.length ||
       ms.every((m) => m.health === "unknown" || m.enabled === -1)
@@ -1093,6 +1135,9 @@ export default function Console() {
         <option>전체 상태</option>
         <option value="healthy">정상</option>
         <option value="warning">주의</option>
+        {type === "services" && state?.devices.some(liveAlteon) && (
+          <option value="disabled">비활성</option>
+        )}
         <option value="unknown">미확인</option>
         <option value="offline">연결 끊김 / 중단</option>
         {type === "devices" && (
@@ -1660,36 +1705,42 @@ export default function Console() {
                                 </div>
                               </td>
                               <td>
-                                <Badge status={serviceStatus(s)} />
+                                <Badge status={liveAlteon(d) && serviceStatus(s)==="offline" ? "serviceDown" : serviceStatus(s)} />
                               </td>
                               <td>
-                                <div className="server-bars">
-                                  {ms.map((m) => (
-                                    <i
-                                      key={m.id}
-                                      title={`${m.name}: ${m.enabled === -1 ? "미확인" : m.enabled ? "ENA" : "DIS"} / ${m.health}`}
-                                      className={
-                                        m.enabled === -1 ||
-                                        m.health === "unknown"
-                                          ? "unknown"
-                                          : !m.enabled
-                                            ? "disabled"
-                                            : m.health === "down"
-                                              ? "down"
-                                              : ""
-                                      }
-                                    />
-                                  ))}
-                                </div>
-                                <small className="muted">
-                                  {
-                                    ms.filter(
-                                      (m) =>
-                                        m.enabled === 1 && m.health === "up",
-                                    ).length
-                                  }{" "}
-                                  / {ms.length} 정상 활성
-                                </small>
+                                {liveAlteon(d) ? (
+                                  <AlteonMembers device={d} members={ms} />
+                                ) : (
+                                  <>
+                                    <div className="server-bars">
+                                      {ms.map((m) => (
+                                        <i
+                                          key={m.id}
+                                          title={`${m.name}: ${m.enabled === -1 ? "미확인" : m.enabled ? "ENA" : "DIS"} / ${m.health}`}
+                                          className={
+                                            m.enabled === -1 ||
+                                            m.health === "unknown"
+                                              ? "unknown"
+                                              : !m.enabled
+                                                ? "disabled"
+                                                : m.health === "down"
+                                                  ? "down"
+                                                  : ""
+                                          }
+                                        />
+                                      ))}
+                                    </div>
+                                    <small className="muted">
+                                      {
+                                        ms.filter(
+                                          (m) =>
+                                            m.enabled === 1 && m.health === "up",
+                                        ).length
+                                      }{" "}
+                                      / {ms.length} 정상 활성
+                                    </small>
+                                  </>
+                                )}
                               </td>
                               <td className="mono">
                                 {ms.every((m) => m.sessions === null)
@@ -2089,7 +2140,7 @@ export default function Console() {
                         {s.vip}:{s.port}
                       </strong>
                     </div>
-                    <Badge status={serviceStatus(s)} />
+                    <Badge status={liveAlteon(d) && serviceStatus(s)==="offline" ? "serviceDown" : serviceStatus(s)} />
                   </div>{" "}
                   {s.group && (
                     <div className="group-line">
@@ -2164,7 +2215,13 @@ export default function Console() {
                           </div>
                           <Badge status={m.health} />
                         </div>
-                        {m.realAdmin && (
+                        {liveAlteon(d) ? (
+                          <p className="block-note">
+                            그룹 관리 {groupAdmin(m.enabled)} · Real 운영 {realOperation(m.operReal)} · Real 후보 설정 {m.realAdmin ?? "미수집"}<br />
+                            그룹 동작 {m.groupRuntime ?? "미수집"} · 검사 설정 {m.check || "—"} · 운영 검사 {m.runtimeCheck || "—"}
+                            {!recentSnapshot(d) && " · 이전 수집본"}
+                          </p>
+                        ) : m.realAdmin && (
                           <p className="block-note">Real 설정 {m.realAdmin} · Real 운영 {m.operReal || "미확인"} · 그룹 관리 {m.enabled === -1 ? "미확인" : m.enabled ? "ENA" : "DIS"} · 검사 설정 {m.check || "—"} · 운영 검사 {m.runtimeCheck || "—"}</p>
                         )}
                         <div className="member-card-bottom">
@@ -2498,7 +2555,7 @@ export default function Console() {
                             {s.vip}:{s.port}
                           </small>
                         </span>
-                        <Badge status={serviceStatus(s)} />
+                        <Badge status={liveAlteon(d) && serviceStatus(s)==="offline" ? "serviceDown" : serviceStatus(s)} />
                         <ChevronRight size={17} />
                       </button>
                     ))}

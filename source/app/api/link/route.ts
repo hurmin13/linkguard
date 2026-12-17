@@ -5,7 +5,7 @@ import { devices, links } from "@/db/schema";
 import { ApiError, context, mutationGuard, responseError } from "@/lib/server";
 import { expand, member, snapshot, supported, type Snapshot } from "@/lib/live";
 import { canOperate } from "@/lib/policy";
-import { mbps } from "@/lib/operations";
+import { mbps, isUp, isDown } from "@/lib/operations";
 import { blockChange } from "@/lib/guards";
 import { activeAlteon, controlPlan, controlReadback } from "@/lib/alteon-control";
 
@@ -462,12 +462,8 @@ export async function POST(request: Request) {
       const v = parsed.data;
       if (v.alteon && device.vendor !== "Alteon")
         throw new ApiError(422, "Alteon 조회 정보와 등록 벤더가 일치하지 않습니다.");
-      const up = v.members.filter(
-        (m) => m.enabled === 1 && m.health === "up",
-      ).length;
-      const down = v.members.filter(
-        (m) => m.enabled === 1 && m.health === "down",
-      ).length;
+      const up = v.members.filter(isUp).length;
+      const down = v.members.filter(isDown).length;
       const before = new Map(data?.services.map((s) => [s.id, s]));
       const gap = checkedAt ? now - Date.parse(checkedAt) : 0;
       const readings = v.services.map((s) => {
