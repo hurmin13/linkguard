@@ -16,6 +16,8 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import type { State } from "@/lib/types";
+import { showBaseline } from "./operations";
+import { latestShowFile } from "./backups";
 import type { Baseline } from "@/lib/operations";
 import {
   compile,
@@ -40,7 +42,7 @@ const time = (at: string) =>
         hour12: false,
       }) + " KST"
     : "시각 미확인";
-const exportFile = (name: string, content: string, type = "text/plain") => {
+const saveExport = (name: string, content: string, type = "text/plain") => {
   const a = document.createElement("a");
   a.download = name;
   a.href = URL.createObjectURL(
@@ -77,23 +79,33 @@ export function Migration(props: Props) {
     );
   return <Workspace {...props} />;
 }
+let showDraft: {
+  id: string; kind: Input; halt: boolean; to: Vendor; target: string;
+  prefix: string; start: string; imported?: Source;
+} | undefined;
 function Workspace({ state, initial, live }: Props) {
+  const show = !live && state.account.id.startsWith("show-") && state.devices.every(d => d.source === "demo");
+  const prior = show && showDraft && state.devices.some(d => d.id === showDraft?.id && !d.restricted)
+    ? showDraft : undefined;
   const devices = state.devices.filter((x) => !x.restricted);
   const first =
-    devices.find((d) => d.id === initial) ||
+    devices.find((d) => d.id === (prior?.id || initial)) ||
     devices.find((d) => state.services.some((s) => s.deviceId === d.id)) ||
     devices[0];
-  const [halt, setHalt] = useState(false),
-    [kind, setKind] = useState<Input>(first ? "latest" : "file"),
+  const [halt, setHalt] = useState(prior?.halt ?? false),
+    [kind, setKind] = useState<Input>(prior?.kind || (first ? "latest" : "file")),
     [id, setId] = useState(first?.id || ""),
-    [to, setTo] = useState<Vendor>(suggestion(first?.vendor)),
-    [target, setTarget] = useState(""),
-    [prefix, setPrefix] = useState("mig"),
-    [start, setStart] = useState("100");
-  const [imported, setImported] = useState<Source>(),
+    [to, setTo] = useState<Vendor>(prior?.to || suggestion(first?.vendor)),
+    [target, setTarget] = useState(prior?.target || ""),
+    [prefix, setPrefix] = useState(prior?.prefix ?? "mig"),
+    [start, setStart] = useState(prior?.start ?? "100");
+  const [imported, setImported] = useState<Source | undefined>(prior?.imported),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false),
     [revision, setRevision] = useState(0);
+  useEffect(() => {
+    if (show) showDraft = { halt, id, kind, to, target, prefix, start, imported };
+  }, [show, halt, id, kind, to, target, prefix, start, imported]);
   const src = devices.find((d) => d.id === id),
     active = kind === "file" ? undefined : src;
   const targets = devices.filter((d) => d.vendor === to && d.id !== active?.id),
@@ -106,8 +118,18 @@ function Workspace({ state, initial, live }: Props) {
     message?: string;
   }>();
   const refKey = JSON.stringify([id, state.fetchedAt, revision]);
-  const baseline =
-    kind === "saved" && active && saved?.key === refKey ? saved : undefined;
+  function readBaseline() {
+    if (kind !== "saved" || !active) return;
+    if (!show) return saved?.key === refKey ? saved : undefined;
+    try {
+      const ref = showBaseline(state, active.id);
+      if (!ref) throw Error("구성 비교에서 이 장비의 기준을 저장해 주세요.");
+      return {key: refKey, value: fromRows(ref.rows, active.name, active.vendor, ref.at, "demo")};
+    } catch (e) {
+      return {key: refKey, message: fail(e)};
+    }
+  }
+  const baseline = readBaseline();
   const source =
     kind === "latest"
       ? active
@@ -134,6 +156,7 @@ function Workspace({ state, initial, live }: Props) {
   }
   useEffect(() => {
     if (kind !== "saved" || !active) return;
+    if (show) return;
     const ctrl = new AbortController();
 
     (async () => {
@@ -168,7 +191,7 @@ function Workspace({ state, initial, live }: Props) {
       }
     })();
     return () => ctrl.abort();
-  }, [active, kind, refKey]);
+  }, [active, kind, refKey, show]);
   async function readFile(file: File | "Alteon" | "F5") {
     reset("file");
     setLoading(true);
@@ -301,6 +324,12 @@ function Workspace({ state, initial, live }: Props) {
                       {k} 예제
                     </button>
                   ))}
+                  {show && devices.map(d => {
+                    const blob = latestShowFile(d.id);
+                    return blob ? <button key={d.id} onClick={() =>
+                      readFile(new File([blob], "DEMO.json", {type: blob.type}))
+                    }>{d.name} 최근 백업</button> : null;
+                  })}
                   {source && (
                     <button onClick={() => reset("file")}>비우기</button>
                   )}
@@ -461,6 +490,7 @@ function Workspace({ state, initial, live }: Props) {
             targetNote,
             guidance,
           }}
+          show={show}
           targetName={dst?.name}
           kind={kind}
         />
@@ -492,6 +522,7 @@ function Workspace({ state, initial, live }: Props) {
 }
 
 type ResultsProps = {
+  show: boolean;
   source: Source;
   plans: PlanRow[];
   to: Vendor;
@@ -510,6 +541,7 @@ const cell = (v: string | number) => {
   );
 };
 function Results({
+  show,
   source,
   plans,
   to,
@@ -590,6 +622,15 @@ function Results({
     "-" +
     (halt ? "recovery" : "planned");
   const json = to === "A10" || to === "NetScaler";
+  function exportFile(name: string, content: string, type?: string) {
+    saveExport(name, content, type);
+    if (show) window.dispatchEvent(new CustomEvent("l4-show-log", {detail: {
+      action: name.endsWith(".csv") ? "마이그레이션 매핑 내보내기" :
+        name.endsWith("-review.json") ? "마이그레이션 검토서 내보내기" : "마이그레이션 초안 내보내기",
+      target: (kind === "file" ? "파일" : source.vendor) + " → " + to,
+      reason: "선택 " + selected.size + "개 · 보류 " + skip + "개",
+    }}));
+  }
   function csv() {
     const lines: (string | number)[][] = [
       [

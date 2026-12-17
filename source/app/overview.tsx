@@ -117,7 +117,9 @@ function curve(pts: number[], max: number) {
   }
   return d;
 }
-function Traffic({ devices, live }: { devices: Device[]; live: boolean }) {
+function Traffic({ devices, live, presentation }: {
+  devices: Device[]; live: boolean; presentation: boolean;
+}) {
   const [range, setRange] = useState("24"),
     [hover, setHover] = useState<number | null>(null),
     [name, setName] = useState("");
@@ -134,15 +136,18 @@ function Traffic({ devices, live }: { devices: Device[]; live: boolean }) {
         ? series[36 + Math.floor(i / 4)] + Math.sin(i * 2) * 0.29
         : series[46 + Math.floor(i / 24)] + Math.sin(i * 1.5) * 0.24,
   );
-  const first = live ? history.map((h) => h.up) : raw;
-  const second = live
+  const samples = presentation
+    ? history.filter(h => h.rx != null && h.tx != null)
+    : history;
+  const first = presentation ? samples.map(h => h.rx!) : live ? history.map((h) => h.up) : raw;
+  const second = presentation ? samples.map(h => h.tx!) : live
     ? history.map((h) => h.down)
     : raw.map((v, i) => v * 0.44 + Math.cos(i * 0.64) * 0.15 + 0.25);
-  const max = live
+  const max = live || presentation
     ? Math.max(4, Math.ceil(Math.max(...first, ...second) / 4) * 4)
     : 8;
-  const labels = live
-    ? history.map((h) =>
+  const labels = live || presentation
+    ? samples.map((h) =>
         new Date(h.at).toLocaleTimeString("ko-KR", {
           timeZone: "Asia/Seoul",
           hour12: false,
@@ -159,12 +164,12 @@ function Traffic({ devices, live }: { devices: Device[]; live: boolean }) {
   const show = hover !== null && hover < first.length ? hover : null;
   const a = live ? "정상 활성" : "수신",
     b = live ? "장애" : "송신";
-  const value = (v: number) => (live ? n(v) + "대" : v.toFixed(2) + " Gbps");
+  const value = (v: number) => presentation ? n(v) + " Mbps" : live ? n(v) + "대" : v.toFixed(2) + " Gbps";
   return (
     <section className="panel traffic">
       <div className="panel-head">
         <h2>{live ? "서버 상태 추이" : "트래픽 추이"}</h2>
-        {live ? (
+        {live || presentation ? (
           <select
             aria-label="추이 장비"
             value={device?.id || ""}
@@ -325,7 +330,7 @@ function Traffic({ devices, live }: { devices: Device[]; live: boolean }) {
         <div className="empty">
           <ChartNoAxesCombined size={30} />
           <strong>수집된 장비 지표가 없습니다</strong>
-          <p>장비 연결에서 수집을 시작하세요.</p>
+          <p>{presentation ? "다른 장비를 선택하거나 데모 데이터를 다시 수집하세요." : "장비 연결에서 수집을 시작하세요."}</p>
         </div>
       )}
     </section>
@@ -438,7 +443,7 @@ export function Overview({
         ))}
       </div>
       <div className="chart-grid">
-        <Traffic devices={ds} live={live} />
+        <Traffic devices={ds} live={live} presentation={state.account.id.startsWith("show-")} />
         <section className="panel vendor-panel">
           <div className="panel-head">
             <h2>벤더별 장비 분포</h2>

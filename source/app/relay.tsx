@@ -82,10 +82,10 @@ export function downloadText(name: string, content: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
-export async function local(path: string, data: unknown) {
+export async function local(path: string, data: unknown, port: 18741 | 18743 = 18741) {
   let res: Response;
   try {
-    res = await fetch("http://127.0.0.1:18741/" + path, {
+    res = await fetch("http://127.0.0.1:" + port + "/" + path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       mode: "cors",
@@ -98,6 +98,9 @@ export async function local(path: string, data: unknown) {
       body: JSON.stringify(data),
     });
   } catch {
+    if (port === 18743) throw new Error(path === "challenge"
+      ? "Start-Backup.cmd 실행 및 브라우저 로컬 네트워크 권한을 확인하세요."
+      : "백업 응답이 끊겼습니다. 다시 실행하기 전에 상태를 불러오세요.");
     throw new Error(
       path === "challenge" || path === "lab-state"
         ? "관리 PC의 연결 프로그램을 실행하고 브라우저의 로컬 네트워크 접근을 허용하세요."

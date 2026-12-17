@@ -202,3 +202,9 @@ python -I -B -X utf8 connector/lab-ro/test_ro.py
 ```
 
 웹 테스트와 개발 환경 준비 방법은 [개발자 안내](source/SOURCE-KO.md)에서 확인하세요.
+
+## 오프라인 발표 데모
+
+설치된 소스의 source 폴더에서 `node scripts/build-demo.mjs`를 실행하면 `public/demo.html`이 만들어집니다. 이 HTML 한 개로 14개 메뉴를 시연할 수 있습니다. 빌드 전에 프로젝트 의존성을 설치하세요. 실제 장비 연결과 백엔드 호출은 차단됩니다.
+
+[발표 진행표](docs/presentation.md)에서 고객 포털 멤버를 제외하고 복구하는 절차를 확인할 수 있습니다.

@@ -1,3 +1,46 @@
+.uc-bridge-line, .uc-bridge-line label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.uc-bridge-line {
+  padding: 14px 23px;
+  border-top: 1px solid var(--line);
+}
+.uc-bridge-line label {
+  font-weight: 600;
+  color: var(--ink);
+}
+.uc-bridge-line span {
+  color: var(--muted);
+  font-size: .875rem;
+}
+.backups .uc-reason {
+  max-width: 230px;
+  white-space: normal;
+  line-height: 1.45;
+  margin-top: 5px;
+  color: var(--text);
+}
+.backups .os-actions select {
+  min-width: 0;
+  max-width: 210px;
+  width: 100%;
+  flex: 1;
+}
+.backups .os-heading .os-actions:has(select) {
+  width: min(100%, 370px);
+}
+.backups .uc-guide li + li {
+  margin-top: 5px;
+}
+@media (max-width: 560px) {
+  .uc-bridge-line { padding: 12px 15px; }
+  .backups .os-heading .os-actions:has(a) {
+    grid-template-columns: 1fr;
+  }
+}
 .uc-counts {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

@@ -182,6 +182,41 @@ function entries(state: State, q: string, id: string) {
     );
 }
 type Preferences = { rules: Rules; ack: Record<string, number> };
+// The presentation is a standalone document. Its data lasts until reload.
+const showPrefs = new Map<string, Preferences>();
+const showReferences = new Map<string, Baseline>();
+function isShow(state: State | null) {
+  return !!state?.account.id.startsWith("show-");
+}
+function showLog(action: string, target: string, deviceId?: string, before?: string, after?: string, serviceId?: string) {
+  window.dispatchEvent(new CustomEvent("l4-show-log", {
+    detail: { action, target, deviceId, before, after, serviceId },
+  }));
+}
+export function showBaseline(state: State, deviceId: string): Baseline | null {
+  if (!isShow(state) || !state.devices.some(
+    d => d.id === deviceId && !d.restricted && d.source === "demo",
+  )) return null;
+  const saved = showReferences.get(deviceId);
+  if (saved) return saved;
+  const rows = configRows(state, deviceId);
+  if (!rows.length) return null;
+  // Model yesterday's policy without changing the current service or members.
+  const service = rows.find(r => r.type === "서비스");
+  if (service) {
+    const fields = service.fields;
+    fields["분산 방식"] = /round/i.test(fields["분산 방식"]) ? "Least Connections" : "Round Robin";
+    fields["세션 유지"] = /none|없음/i.test(fields["세션 유지"]) ? "Source IP" : "None";
+  }
+  const baseline = {
+    id: "show-initial-" + deviceId,
+    by: "데모 시나리오",
+    at: new Date(Date.parse(state.fetchedAt) - 86400000).toISOString(),
+    rows,
+  };
+  showReferences.set(deviceId, baseline);
+  return baseline;
+}
 function readPrefs(key: string): Preferences {
   try {
     const v = JSON.parse(localStorage.getItem(key) || "{}");
@@ -197,6 +232,7 @@ function readPrefs(key: string): Preferences {
   return { rules: defaults, ack: {} };
 }
 export function useWatch(state: State | null, live: boolean, filtered=false) {
+  const show = isShow(state);
   const key =
     "l4-watch-1/" + (state?.account.id ?? "") + "/" + (live ? "live" : "demo");
   const [prefs, setPrefs] = useState<{ key: string; value: Preferences }>();
@@ -212,6 +248,10 @@ export function useWatch(state: State | null, live: boolean, filtered=false) {
   const [blocked, setBlocked] = useState(false);
   function write(value: Preferences) {
     setPrefs({ key, value });
+    if (show) {
+      showPrefs.set(key, value);
+      return;
+    }
     try {
       localStorage.setItem(key, JSON.stringify(value));
       setBlocked(false);
@@ -220,9 +260,16 @@ export function useWatch(state: State | null, live: boolean, filtered=false) {
     }
   }
   useEffect(() => {
-    setPrefs({ key, value: readPrefs(key) });
+    if (!state) return;
+    setPrefs({ key, value: show ? showPrefs.get(key) ?? { rules: defaults, ack: {} } : readPrefs(key) });
+    if (show) setBlocked(false);
     setNotice("");
   }, [key]);
+  useEffect(() => {
+    if (show && state && !filtered && !state.preview && state.account.role === "owner") {
+      for (const d of state.devices) showBaseline(state, d.id);
+    }
+  }, [show, state?.account.id, filtered, state?.preview]);
   useEffect(() => {
     if (!state || prefs?.key !== key) return;
     const current = new Set(rows.map((r) => r.id));
@@ -253,7 +300,13 @@ export function useWatch(state: State | null, live: boolean, filtered=false) {
     ack: active.ack,
     rules: active.rules,
     count: rows.filter((r) => !active.ack[r.id] && r.level !== "정보").length,
-    update: (rules: Rules) => write({ ...active, rules }),
+    update: (rules: Rules) => {
+      write({ ...active, rules });
+      if (show) {
+        const describe = (r: Rules) => "CPU " + r.cpu + "% · 세션 " + n(r.sessions) + "개 · 최소 정상 " + r.minimum + "개";
+        showLog("임계치 변경", "이벤트 센터", undefined, describe(active.rules), describe(rules));
+      }
+    },
     toggle: (ids: string[], value: boolean) => {
       const ack = { ...active.ack };
       for (const id of ids) {
@@ -261,6 +314,12 @@ export function useWatch(state: State | null, live: boolean, filtered=false) {
         else delete ack[id];
       }
       write({ ...active, ack });
+      if (show && ids.length) {
+        const row = ids.length === 1 ? rows.find(r => r.id === ids[0]) : undefined;
+        showLog(value ? "이벤트 확인" : "이벤트 확인 취소",
+          row ? (row.service?.name || row.device.name) + " · " + row.title : "이벤트 " + ids.length + "건",
+          row?.device.id, value ? "미확인" : "확인", value ? "확인" : "미확인", row?.service?.id);
+      }
     },
   };
 }
@@ -300,6 +359,9 @@ function MapView({ state, selected, openService, openDevice }: Props) {
       </div>
     );
   const { s, d, ms } = item;
+  const show = isShow(state);
+  const f5 = d.f5 || (show && d.vendor === "F5");
+  const alteon = d.vendor === "Alteon" && (d.source === "live" || show);
   const detailed = d.source === "live" && d.vendor === "Alteon" &&
     !!d.alteon?.network?.interfaces && !d.restricted && !state.preview;
   const target = ms.find((m) => m.id === focus) ?? ms[0];
@@ -360,7 +422,7 @@ function MapView({ state, selected, openService, openDevice }: Props) {
             </button>
             <button className="btn primary" onClick={() => openService(s)}>
               <SlidersHorizontal size={16} />
-              {d.f5 ? "서버 상세 · Pool 멤버 ENA/DIS" : d.vendor === "Alteon" && d.source !== "demo" ? "서버 상세 · ENA/DIS 영향 확인" : "서버 상세 · ENA/DIS"}
+              {f5 ? "서버 상세 · Pool 멤버 ENA/DIS" : d.vendor === "Alteon" && d.source !== "demo" ? "서버 상세 · ENA/DIS 영향 확인" : "서버 상세 · ENA/DIS"}
             </button>
           </div>
           {(d.status === "offline" || d.stale) && (
@@ -398,11 +460,13 @@ function MapView({ state, selected, openService, openDevice }: Props) {
                 <button
                   key={m.id}
                   className={m.id === target?.id ? "chosen" : ""}
+                  aria-pressed={m.id === target?.id}
                   onClick={() => setFocus(m.id)}
                 >
                   <div>
                     <b>{m.name}</b>
                     <small>{endpoint(m.ip, m.port)}</small>
+                    {show && <small>세션 {n(m.sessions)}</small>}
                   </div>
                   <div>
                     <span
@@ -419,9 +483,9 @@ function MapView({ state, selected, openService, openDevice }: Props) {
                         : m.health.toUpperCase()}
                     </span>
                     <small>
-                      {d.vendor === "Alteon" && d.source === "live" && "그룹 "}
+                      {alteon && "그룹 "}
                       {m.enabled === 1 ? "ENA" : m.enabled === 0 ? "DIS" : "—"}
-                      {d.vendor === "Alteon" && d.source === "live" && <> · Real {m.operReal ?? "미수집"}</>}
+                      {alteon && <> · Real {m.operReal ?? "미수집"}</>}
                     </small>
                   </div>
                 </button>
@@ -435,11 +499,11 @@ function MapView({ state, selected, openService, openDevice }: Props) {
               ["세션 유지", s.persistence],
               ["SNAT", s.snat],
               ["그룹 참조", s.group ? samePool.length + "개" : "—"],
-                ...(d.f5 && target ? [
+                ...(f5 && target ? [
                   ["Pool 모니터",s.f5Monitor??"미수집"],["Pool 멤버",target.f5Path??target.name],
                   ["세션 정책", target.f5Session??"미수집"],["운영 상태",target.f5State??"미수집"],
                 ] : []),
-              ...(d.vendor === "Alteon" && d.source === "live" && target ? [
+              ...(alteon && target ? [
                 ["Real 운영",target.operReal ?? "미수집"],
                 ["Real 후보 설정",target.realAdmin || "미확인"],
                 ["그룹 관리",target.enabled===1?"ENA":target.enabled===0?"DIS":"미확인"],
@@ -483,7 +547,7 @@ function MapView({ state, selected, openService, openDevice }: Props) {
     </div>
   );
 }
-function EventView({ watch, goMap, openDevice }: Props) {
+function EventView({ state, watch, goMap, openDevice }: Props) {
   const { rows, ack, rules } = watch;
   const [level, setLevel] = useState("전체"),
     [flag, setFlag] = useState("전체 상태"),
@@ -518,8 +582,9 @@ function EventView({ watch, goMap, openDevice }: Props) {
           <div>
             <h2>현재 이벤트</h2>
             <p>
-              확인 상태와 임계치는 이 브라우저의 계정별 설정입니다. 확인 기록은
-              상태 해소 시 또는 24시간 후 갱신됩니다.
+              {isShow(state)
+                ? "확인 상태와 임계치는 발표 중 계정별로 유지됩니다. 페이지를 다시 열면 초기화됩니다."
+                : "확인 상태와 임계치는 이 브라우저의 계정별 설정입니다. 확인 기록은 상태 해소 시 또는 24시간 후 갱신됩니다."}
             </p>
           </div>
           <div className="op-tools">
@@ -895,6 +960,7 @@ function Reference({
     [confirm, setConfirm] = useState(false),
     [locked, setLocked] = useState(false);
   const [q, setQ] = useState("");
+  const show = isShow(state);
   const rows = configRows(state, d.id);
   const changes = reference ? differences(reference.rows, rows) : [];
   const filtered = changes.filter((x) =>
@@ -902,6 +968,11 @@ function Reference({
   );
   const [retry, setRetry] = useState(0);
   useEffect(() => {
+    if (show) {
+      setError("");
+      setReference(showBaseline(state, d.id));
+      return;
+    }
     const ctrl = new AbortController();
     setError("");
     setReference(undefined);
@@ -939,6 +1010,19 @@ function Reference({
       (!d.stale && d.status === "healthy" && !!d.checkedAt));
   const commit = async () => {
     if (locked || busy || !available || reference === undefined) return;
+    if (show) {
+      if (d.source !== "demo" || d.restricted || state.preview || state.account.role !== "owner") return;
+      const baseline: Baseline = {
+        id: "show-" + d.id + "-" + Date.now(),
+        by: state.account.name, at: new Date().toISOString(), rows,
+      };
+      showReferences.set(d.id, baseline);
+      setReference(baseline);
+      setConfirm(false);
+      setQ("");
+      showLog("구성 비교 기준 저장", d.name, d.id, "차이 " + changes.length + "건", "차이 0건");
+      return;
+    }
     setLocked(true);
     try {
       await save({
@@ -1084,6 +1168,7 @@ function Reference({
               </h3>
               <p>
                 {when(reference.at)} 기준 · {reference.by} 저장
+                {show && " · 발표 중에만 유지"}
               </p>
             </div>
             <div className="op-tools">
@@ -1164,7 +1249,7 @@ function Reference({
     </>
   );
 }
-function Trend({ devices }: { devices: Device[] }) {
+function Trend({ devices, show }: { devices: Device[]; show: boolean }) {
   const [id, choose] = useState(""),
     [field, setField] = useState<
       "up" | "down" | "rx" | "tx" | "sessions" | "cpu"
@@ -1200,6 +1285,13 @@ function Trend({ devices }: { devices: Device[] }) {
             <option value="up">정상 활성 서버</option>
             <option value="down">장애 서버</option>
           </select>
+          {show && <button className="btn compact" disabled={!list.length}
+            onClick={() => csv("demo-trend", [
+              ["장비", "기록 UTC", "HA", "세션", "수신 Mbps", "송신 Mbps", "CPU (%)", "정상 활성", "장애"],
+              ...list.map(h => [d.name, h.at, h.role, h.sessions, h.rx, h.tx, h.cpu, h.up, h.down]),
+            ])}>
+            <Download size={15} /> 추이 CSV
+          </button>}
         </div>
       </div>
       {values.some((x) => x != null) ? (
@@ -1231,14 +1323,16 @@ function Trend({ devices }: { devices: Device[] }) {
         </div>
       ) : (
         <Empty>
-          이 장비의 선택한 지표가 없습니다. 수집 지원 여부와 API 권한을
-          확인하세요.
+          {show ? "선택한 데모 장비의 지표가 없습니다. 장비를 다시 수집하세요." :
+            "이 장비의 선택한 지표가 없습니다. 수집 지원 여부와 API 권한을 확인하세요."}
         </Empty>
       )}
     </div>
   );
 }
 function Reports({ state, live, goMap }: Props) {
+  const show = isShow(state);
+  const [format, setFormat] = useState("prom");
   const { id, q, filters } = useSelection(state);
   const [sort, setSort] = useState<"sessions" | "rxMbps" | "txMbps" | "down">(
     "sessions",
@@ -1252,6 +1346,8 @@ function Reports({ state, live, goMap }: Props) {
   );
   const measured = rows.filter((x) => x.sessions != null);
   const source = live ? "live" : "demo";
+  const jsonOutput = () => JSON.stringify({ source, generatedAt: state.fetchedAt, services: rows }, null, 2);
+  const promOutput = () => prometheus(rows);
   const csvRows = [
     [
       "장비",
@@ -1300,8 +1396,9 @@ function Reports({ state, live, goMap }: Props) {
           ["세션 수집 범위", measured.length + " / " + rows.length, "blue"],
         ]}
       />
-      {live && (
+      {(live || show) && (
         <Trend
+          show={show}
           devices={state.devices.filter(
             (d) => !d.restricted && (!id || id === d.id),
           )}
@@ -1341,11 +1438,7 @@ function Reports({ state, live, goMap }: Props) {
               onClick={() =>
                 file(
                   source + ".json",
-                  JSON.stringify(
-                    { source, generatedAt: state.fetchedAt, services: rows },
-                    null,
-                    2,
-                  ),
+                  jsonOutput(),
                   "application/json",
                 )
               }
@@ -1356,7 +1449,7 @@ function Reports({ state, live, goMap }: Props) {
               className="btn compact"
               disabled={!rows.length}
               onClick={() =>
-                file(source + ".prom", prometheus(rows), "text/plain")
+                file(source + ".prom", promOutput(), "text/plain")
               }
             >
               Prometheus
@@ -1427,6 +1520,22 @@ function Reports({ state, live, goMap }: Props) {
         </p>
       </section>
       <div className="panel op-api">
+        {show ? (
+          <>
+            <div className="op-code">
+              <h3><Radio size={17} /> 모니터링 연동 미리보기</h3>
+              <div className="op-switch">
+                <button aria-pressed={format === "prom"} onClick={() => setFormat("prom")}>Prometheus</button>
+                <button aria-pressed={format === "json"} onClick={() => setFormat("json")}>JSON</button>
+              </div>
+            </div>
+            <p>현재 필터에 맞는 데모 지표입니다. Prometheus는 연결 실패와 오래된 측정값을 제외합니다.</p>
+            <pre className="op-output" tabIndex={0} aria-label="모니터링 내보내기 결과">
+              {format === "prom" ? promOutput() : jsonOutput()}
+            </pre>
+          </>
+        ) : (
+          <>
         <h3>
           <Radio size={17} />
           모니터링 연동
@@ -1474,6 +1583,8 @@ function Reports({ state, live, goMap }: Props) {
           })
         )}
         {copied === "error" && <small>주소를 선택해 직접 복사하세요.</small>}
+          </>
+        )}
       </div>
     </>
   );

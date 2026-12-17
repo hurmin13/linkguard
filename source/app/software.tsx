@@ -173,6 +173,11 @@ function useProgress(pending: string, refresh: Props["refresh"]) {
   return ticks;
 }
 
+let showOS: {
+  file: string; hash: string; chosen: string[]; checks: Record<string, Check>;
+  simulation: Audit[]; tab: string;
+} | undefined;
+
 export function Software({
   state,
   live,
@@ -184,19 +189,24 @@ export function Software({
 }: Props) {
   const demo = !live,
     manager = state.isOwner && state.account.role === "owner" && !state.preview;
+  const show = demo && state.account.id.startsWith("show-") && state.devices.every(d => d.source === "demo");
+  const prior = show && manager ? showOS : undefined;
   const [images, setImages] = useState<ImageInfo[]>(demo ? examples : []),
-    [file, setFile] = useState(demo ? examples[0].name : ""),
-    [hash, setHash] = useState(""),
+    [file, setFile] = useState(prior?.file || (demo ? examples[0].name : "")),
+    [hash, setHash] = useState(prior?.hash || ""),
     [search, setSearch] = useState(""),
     [vendor, setVendor] = useState("전체");
-  const [chosen, setChosen] = useState<string[]>([]),
-    [checks, setChecks] = useState<Record<string, Check>>({}),
+  const [chosen, setChosen] = useState<string[]>(prior?.chosen || []),
+    [checks, setChecks] = useState<Record<string, Check>>(prior?.checks || {}),
     [action, setAction] = useState(""),
     [error, setError] = useState(""),
     [reason, setReason] = useState(""),
     [agreed, setAgreed] = useState(false);
-  const [simulation, setSimulation] = useState<Audit[]>([]),
-    [tab, setTab] = useState("장비별 OS");
+  const [simulation, setSimulation] = useState<Audit[]>(prior?.simulation || []),
+    [tab, setTab] = useState(prior?.tab || "장비별 OS");
+  useEffect(() => {
+    if (show && manager) showOS = {file, hash, chosen, checks, simulation, tab};
+  }, [show, manager, file, hash, chosen, checks, simulation, tab]);
   const image = images.find((i) => i.name === file);
   const history = demo
     ? simulation
@@ -288,8 +298,11 @@ export function Software({
       const results: Record<string, Check> = {};
       for (const d of selected) {
         try {
+          const staged = show ? simulation.filter(a => a.deviceId === d.id) : [];
+          if (staged.some(a => a.target === d.name + " · " + image.name))
+            throw Error("동일 이미지가 이미 있습니다. 다른 버전을 선택하세요.");
           const pre = demo
-            ? { version: d.version, volume: "HD1.1", count: 1 }
+            ? { version: d.version, volume: (show && d.software?.volume) || "HD1.1", count: 1 + staged.length }
             : await dispatch(d, "inspect", image);
           if (!pre.version || !pre.volume)
             throw Error("활성 볼륨 또는 버전 미확인");
@@ -307,6 +320,10 @@ export function Software({
           results[d.id] = { ok: false, text: msg(e) };
         }
         setChecks({ ...results });
+        if (show) window.dispatchEvent(new CustomEvent("l4-show-log", {detail: {
+          action: "OS 전송 전 점검" + (results[d.id].ok ? " 통과" : " 보류"), deviceId: d.id,
+          target: d.name + " · " + image.name, reason: results[d.id].text,
+        }}));
       }
       if (selected.every((d) => results[d.id]?.ok))
         requestAnimationFrame(() =>
@@ -352,6 +369,11 @@ export function Software({
           })),
           ...old,
         ]);
+        if (show) for (const d of selected)
+          window.dispatchEvent(new CustomEvent("l4-show-log", {detail: {
+            action: "OS 이미지 모의 전송", target: d.name + " · " + image.name,
+            reason: reason.trim(), deviceId: d.id,
+          }}));
       } else {
         for (const d of selected) {
           try {
@@ -381,7 +403,8 @@ export function Software({
             <div>
               <h2>OS 이미지 저장소</h2>
               <p>
-                {demo
+                {show ? "BIG-IP 테넌트를 선택하고 전송 전 점검을 실행하세요. 모의 전송 후에도 설치 버전은 유지됩니다."
+                  : demo
                   ? "연습용 이미지와 가상 장비를 사용합니다. 실제 파일은 전송되지 않습니다."
                   : "관리 PC의 images 폴더에서 BIG-IP ISO를 읽습니다. 파일은 장비로 직접 전송됩니다."}
               </p>
@@ -451,6 +474,8 @@ export function Software({
                     : "계산값"}{" "}
                 · <code>{image.sha256}</code>
               </div>
+              {show && <button type="button" className="text-btn" disabled={locked}
+                onClick={() => { setHash(image.sha256); clear(); }}>예제 해시 입력</button>}
               {!!hash.trim() && (
                 <div
                   role="status"
@@ -719,8 +744,8 @@ export function Software({
                     onChange={(e) => setAgreed(e.target.checked)}
                     disabled={locked}
                   />
-                  원본 이미지의 출처와 무결성, 대상 모델 호환성 및 각 장비의
-                  여유 공간을 직접 확인했습니다.
+                  {show ? "선택한 장비와 이미지로 모의 전송을 진행합니다."
+                    : "원본 이미지의 출처와 무결성, 대상 모델 호환성 및 각 장비의 여유 공간을 직접 확인했습니다."}
                 </label>
                 <div className="os-actions">
                   <input
@@ -806,7 +831,7 @@ export function Software({
               </div>
             )}
             <div className="os-foot">
-              {demo
+              {show ? "이력은 새로고침할 때까지 유지됩니다. 같은 이미지의 중복 전송은 점검 단계에서 차단합니다." : demo
                 ? "모의 전송 이력은 이 화면에서만 유지됩니다."
                 : "관리 PC에서 최대 두 대씩 전송합니다. 접수된 작업은 창을 닫아도 계속됩니다. 연결 프로그램을 유지하고 같은 PC에서 이 메뉴를 열어 최종 결과를 확인하세요."}
             </div>

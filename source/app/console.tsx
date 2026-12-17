@@ -53,6 +53,9 @@ import {
   Radio,
   ChartNoAxesCombined,
 } from "lucide-react";
+import { MonitorPlay } from "lucide-react";
+import { ShowControls, ShowConnections } from "./show-tools";
+import type * as Show from "@/lib/presentation";
 import { CapturePanel } from "./capture";
 import { isTarget } from "@/lib/capture";
 import { Backups } from "./backups";
@@ -321,14 +324,15 @@ function AccountForm({
   onSave: (b: unknown) => void;
   busy: boolean;
 }) {
-  const [name, setName] = useState(account?.name || ""),
-    [email, setEmail] = useState(account?.email || ""),
+  const demoForm=state.account.id.startsWith("show-");
+  const [name, setName] = useState(account?.name || (demoForm?"시연 운영자":"")),
+    [email, setEmail] = useState(account?.email || (demoForm?"ops"+(state.accounts.length+1)+"@example.com":"")),
     [role, setRole] = useState(
       account?.role === "viewer" ? "viewer" : "operator",
     ),
     [active, setActive] = useState(account ? !!account.active : true),
     [scope, setScope] = useState<Scope>(
-      account?.scope || { all: false, devices: [], services: [] },
+      account?.scope || { all: false, devices: demoForm?["d1"]:[], services: [] },
     );
   const allowedDevices = state.devices.filter(
     (d) => !account?.demo || d.source === "demo",
@@ -472,8 +476,7 @@ function AccountForm({
         </label>
         <p className="form-note">
           <LockKeyhole size={15} />
-          등록한 이메일로 로그인하면 권한이 연결됩니다. 현재 사이트는 소유자
-          전용이며, 다른 사용자의 접속에는 별도 사이트 접근 권한이 필요합니다.
+          {demoForm ? "예시 계정으로 관리 범위와 역할을 시험합니다. 이메일은 전송되지 않습니다." : "등록한 이메일로 로그인하면 권한이 연결됩니다. 현재 사이트는 소유자 전용이며, 다른 사용자의 접속에는 별도 사이트 접근 권한이 필요합니다."}
         </p>
       </div>
       <div className="modal-footer">
@@ -488,7 +491,9 @@ function AccountForm({
 function DeviceForm({
   onSave,
   busy,
+  sequence,
 }: {
+  sequence?: number;
   onSave: (b: unknown) => void;
   busy: boolean;
 }) {
@@ -503,8 +508,7 @@ function DeviceForm({
         <div className="notice">
           <PlugZap size={18} />
           <p>
-            등록 후 장비별 연결 파일을 발급하세요. 계정과 비밀번호는 관리 PC의
-            연결 프로그램에만 입력합니다. F5는 BIG-IP 테넌트의 관리 IP를 사용하세요. F5OS 플랫폼 관리 IP는 별도로 관리합니다.
+            {sequence ? "예제 장비를 등록하고 장비 연결에서 모의 수집을 실행하세요. 실장비 정보나 비밀번호는 입력하지 마세요." : "등록 후 장비별 연결 파일을 발급하세요. 계정과 비밀번호는 관리 PC의 연결 프로그램에만 입력합니다. F5는 BIG-IP 테넌트의 관리 IP를 사용하세요. F5OS 플랫폼 관리 IP는 별도로 관리합니다."}
           </p>
         </div>
         <div className="form-grid">
@@ -519,6 +523,7 @@ function DeviceForm({
                 required
                 maxLength={80}
                 placeholder={placeholder}
+                defaultValue={sequence ? (name==="name"?"SEOUL-F5-"+sequence:"192.0.2."+sequence) : ""}
               />
             </label>
           ))}
@@ -534,16 +539,16 @@ function DeviceForm({
           </label>
           <label>
             모델
-            <input name="model" required maxLength={80} placeholder="r10600" />
+            <input name="model" defaultValue={sequence?"r10600":""} required maxLength={80} placeholder="r10600" />
           </label>
           <label>
             설치 위치
-            <input name="zone" required maxLength={80} placeholder="서울 DC" />
+            <input name="zone" defaultValue={sequence?"서울 DC":""} required maxLength={80} placeholder="서울 DC" />
           </label>
           <label>
             고객사 / 조직
             <input
-              name="organization"
+              name="organization" defaultValue={sequence?"플랫폼 사업부":""}
               required
               maxLength={80}
               placeholder="플랫폼 사업부"
@@ -561,7 +566,11 @@ function DeviceForm({
   );
 }
 
-export default function Console() {
+export default function Console({show}: { show?: typeof Show } = {}) {
+  const stage=!!show;
+  const session=useRef<State|null>(null);
+  if (show && !session.current) session.current=show.createShow();
+
   const [all, setState] = useState<State | null>(null),
     [captureDevice, setCaptureDevice] = useState(""),
     [migrationDevice, setMigrationDevice] = useState(""),
@@ -616,7 +625,7 @@ export default function Console() {
   }, [all, busy, loading, modal]);
   const globalInput = useRef<HTMLInputElement>(null);
   const real = all?.devices.filter((d) => d.source !== "demo") || [];
-  const isLive = scope ? scope === "live" : real.length > 0;
+  const isLive = !stage && (scope ? scope === "live" : real.length > 0);
   const [viewTarget, setViewTarget] = useState("");
   const canFocus = isLive && ["dashboard","devices","services","map","events","config","report","software","migration","audit"].includes(page);
   const focus = canFocus ? viewTarget : "";
@@ -639,7 +648,7 @@ export default function Console() {
       }
     : null;
   useEffect(() => {
-    setDark(localStorage.getItem("l4-mode") === "dark");
+    try { setDark(stage || localStorage.getItem("l4-mode") === "dark"); } catch { setDark(stage); }
     const key = (e: KeyboardEvent) => {
       if (
         !document.querySelector('[role="dialog"]') &&
@@ -659,6 +668,13 @@ export default function Console() {
     if (!busy) setModal(null);
   }, [busy]);
   const load = useCallback(async (preview?: string) => {
+    if (show) {
+      const next=show.viewShow(session.current!, preview ?? demoRef.current);
+      const copy={...next,fetchedAt:new Date().toISOString()};
+      setState(copy);
+      setLoading(false);
+      return copy;
+    }
     const current = ++requestVersion.current;
     const p = preview === undefined ? demoRef.current : preview;
     setLoading(true);
@@ -685,7 +701,24 @@ export default function Console() {
     } finally {
       if (current === requestVersion.current) setLoading(false);
     }
-  }, []);
+  }, [show]);
+  const simulate=useCallback((path:string,body:unknown)=>{
+    if(!show || !session.current) throw new Error("발표 화면에서만 사용할 수 있습니다.");
+    const actor=show.viewShow(session.current,demoRef.current).account;
+    const result=show.changeShow(session.current,path,body,actor);
+    session.current=result.next;
+    setState(show.viewShow(result.next,demoRef.current));
+    return result;
+  },[show]);
+  useEffect(()=>{
+    if (!show) return;
+    const log=(event:Event)=>{
+      try { simulate("/demo/log",(event as CustomEvent).detail) }
+      catch { setIssue(true);setToast("모의 작업을 기록하지 못했습니다."); }
+    };
+    window.addEventListener("l4-show-log",log);
+    return ()=>window.removeEventListener("l4-show-log",log);
+  },[show,simulate]);
   useEffect(() => {
     load();
   }, [load]);
@@ -754,8 +787,24 @@ export default function Console() {
       setBusy(false);
     }
   };
-  const mutate = (path: string, body: unknown) =>
-    act(
+  const mutate = (path: string, body: unknown) => {
+    if (show) {
+      try {
+        const {next,message}=simulate(path,body);
+        setIssue(false);setToast(message);setModal(null);
+        if(path==="/api/devices") navigate("integrations");
+        if(path==="/api/members"){
+          const id=(body as {id:string}).id;
+          const sid=next.members.find(m=>m.id===id)?.serviceId;
+          const svc=next.services.find(s=>s.id===sid);
+          if(svc) setModal({type:"service",item:svc});
+        }
+      } catch (err) {
+        setIssue(true);setToast(err instanceof Error?err.message:"모의 작업을 적용하지 못했습니다.");
+      }
+      return;
+    }
+    return act(
       async () => {
         const r = await jsonPost(path, body, demoRef.current);
         return r.message || "변경 사항을 저장했습니다.";
@@ -767,6 +816,7 @@ export default function Console() {
         }
       },
     );
+  };
   const paused = useRef(new Set<string>());
   const [labOnly, setLabOnly] = useState(true);
   const track = (id: string, ok: boolean) => {
@@ -787,6 +837,7 @@ export default function Console() {
   // Losing the last paired Alteon must never widen a timer to other vendors.
   const useLab = labOnly || !!focus;
   const collectAll = async (automatic = false) => {
+    if (stage) { mutate("/demo/collect", {}); return; }
     if (busy || loading || modal || all?.account.role !== "owner" || !isLive)
       return;
     if (tenantFocus) {
@@ -853,6 +904,7 @@ export default function Console() {
   }, [intervalMinutes, isLive, page, demo]);
 
   const sourceSwitch = (live: boolean) => {
+    if (stage) return;
     setViewTarget("");
     setLabOnly(true);
     setMinutes(0);
@@ -1218,6 +1270,12 @@ export default function Console() {
   ].includes(page);
   const watch = useWatch(state, isLive, !!focus);
   const [mapService, setMapService] = useState("");
+  useEffect(()=>{
+    if(!stage) return;
+    const active=document.querySelector(".stage-mode .sidebar nav button.active");
+    if(active) active.scrollIntoView({block:"nearest"});
+  },[stage,page]);
+
   const goMap = (s: Service) => {
     setMapService(s.id);
     navigate("map");
@@ -1226,7 +1284,7 @@ export default function Console() {
     <LabNotes state={all}>
     <div
       className={
-        "app-shell" + (compact ? " collapsed" : "") + (dark ? " dark" : "")
+        "app-shell" + (stage?" stage-mode":"") + (compact ? " collapsed" : "") + (dark ? " dark" : "")
       }
     >
       {mobile && (
@@ -1283,7 +1341,7 @@ export default function Console() {
               <strong>{state?.actualName || "관리자"}</strong>
               <small>{roleName[state?.account.role || "owner"]}</small>
             </span>
-            <a
+            {!stage && <a
               className="icon-btn"
               title="로그아웃"
               href="/signout-with-chatgpt?return_to=%2F"
@@ -1291,7 +1349,7 @@ export default function Console() {
               aria-label="로그아웃"
             >
               <LogOut size={17} />
-            </a>
+            </a>}
           </div>
         </div>
       </aside>
@@ -1342,7 +1400,7 @@ export default function Console() {
               className="icon-btn"
               onClick={() => {
                 setDark(!dark);
-                localStorage.setItem("l4-mode", !dark ? "dark" : "light");
+                if (!stage) {try { localStorage.setItem("l4-mode", !dark ? "dark" : "light"); } catch { /* optional preference */ }}
               }}
               aria-label="색상 모드 전환"
             >
@@ -1379,6 +1437,8 @@ export default function Console() {
           </div>
         </header>
         <main>
+          {stage && <ShowControls page={page} nav={nav} go={id=>navigate(id as Page)}
+            busy={busy||loading||!!modal} reset={()=>window.location.reload()}/>}
           {state?.preview && (
             <div className="preview-banner">
               <Eye size={17} />
@@ -1391,6 +1451,7 @@ export default function Console() {
           <div className="page-heading">
             <div className="title-row">
               <h1>{titles[page]}</h1>
+              {!stage && !state?.preview && page==="dashboard" && <a className="show-entry" href="/demo.html" target="_blank" rel="noopener noreferrer"><MonitorPlay size={17}/>발표 데모</a>}
               {canFocus && (viewTarget || real.some(d => d.vendor === "Alteon" || d.f5)) && (
                 <select className="source-select live l4-device-scope" aria-label="조회 장비 범위"
                   value={viewTarget} disabled={busy || loading} onChange={e => {
@@ -1407,7 +1468,7 @@ export default function Console() {
                   {viewTarget && !chosen.length && <option value={viewTarget}>대상 없음</option>}
                 </select>
               )}
-              {state &&
+              {!stage && state &&
                 (monitor ||
                   page === "config" ||
                   page === "migration" ||
@@ -1418,9 +1479,13 @@ export default function Console() {
                     className={"source-select " + (isLive ? "live" : "")}
                     aria-label="데이터 환경"
                     value={isLive ? "live" : "demo"}
-                    onChange={(e) => sourceSwitch(e.target.value === "live")}
+                    onChange={e => {
+                      if(e.target.value==="show") {window.open("/demo.html","_blank","noopener,noreferrer");return;}
+                      sourceSwitch(e.target.value==="live");
+                    }}
                   >
                     <option value="demo">데모</option>
+                    <option value="show">발표 데모 열기</option>
                     {!state.preview && <option value="live">실장비</option>}
                   </select>
                 )}
@@ -1459,7 +1524,7 @@ export default function Console() {
                   ) : (
                     <Plus size={17} />
                   )}
-                  {page === "dashboard" ? "실장비 연결" : "장비 등록"}
+                  {page === "dashboard" ? (stage?"장비 연결":"실장비 연결") : "장비 등록"}
                 </button>
               )}
               {owner && page === "accounts" && (
@@ -1648,7 +1713,7 @@ export default function Console() {
                   goMap={goMap}
                   selected={mapService}
                   watch={watch}
-                  save={(payload) => mutate("/api/baseline", payload)}
+                  save={async (payload) => { await mutate("/api/baseline", payload); }}
                 />
               )}
               {page === "devices" && (
@@ -1830,7 +1895,7 @@ export default function Console() {
                           구성과 상태만 확인할 수 있습니다.
                         </p>
                       </div>
-                      <span className="tiny-tag">서버에서 권한 검증</span>
+                      <span className="tiny-tag">{stage?"모의 권한 적용":"서버에서 권한 검증"}</span>
                     </div>
                     <section className="panel">
                       <div className="list-toolbar">
@@ -1913,7 +1978,7 @@ export default function Console() {
                                   </td>
                                   <td>
                                     <span className="muted">
-                                      {a.demo
+                                      {(stage || a.demo)
                                         ? "데모 계정"
                                         : a.linked
                                           ? "로그인 연결됨"
@@ -2079,7 +2144,20 @@ export default function Console() {
                   </div>
                 </section>
               )}
-              {page === "integrations" && (
+              {page === "integrations" && stage && <ShowConnections state={state}
+                key={state.account.id+"-"+state.devices.length}
+                open={()=>setModal({type:"device-new"})}
+                detail={d=>setModal({type:"device",item:d})}
+                collect={(ids,test)=>{
+                  try {
+                    const selected=state.devices.filter(d=>ids.includes(d.id));
+                    if(test) simulate("/demo/log",{action:"모의 연결 테스트",target:selected.map(d=>d.name).join(", "),reason:"관리 연결 확인"});
+                    else if (ids.length===state.devices.length) simulate("/demo/collect",{});
+                    else for(const id of ids) simulate("/demo/collect",{deviceId:id});
+                    setIssue(false);setToast((test?"모의 연결 확인":"모의 수집")+" 완료 · "+selected.length+"대");
+                  }catch(err){setIssue(true);setToast(err instanceof Error?err.message:"선택 항목을 확인하세요.");}
+                }}/>}
+              {page === "integrations" && !stage && (
                 <RelayPanel
                   owner={owner}
                   devices={real}
@@ -2094,11 +2172,11 @@ export default function Console() {
                   open={() => setModal({ type: "device-new" })}
                 />
               )}
-              {page==="integrations" && all && <CoveragePanel state={all} />}
+              {!stage && page==="integrations" && all && <CoveragePanel state={all} />}
               <footer className="page-footer">
                 <span>L4 Unify · v2.8</span>
                 <span>
-                  {page === "integrations"
+                  {stage ? "발표 전용 · 모든 작업은 이 화면에서만 처리됩니다." : page === "integrations"
                     ? "장비 연결은 관리 PC에서 실행됩니다."
                     : page === "migration"
                       ? "검토 전용 · 백업 파일은 이 브라우저에서만 처리합니다."
@@ -2163,7 +2241,7 @@ export default function Console() {
             />
           )}
           {modal.type === "device-new" && (
-            <DeviceForm busy={busy} onSave={(b) => mutate("/api/devices", b)} />
+            <DeviceForm sequence={stage?state.devices.length+1:undefined} busy={busy} onSave={(b) => mutate("/api/devices", b)} />
           )}
           {modal.type === "service" &&
             (() => {
@@ -2257,15 +2335,15 @@ export default function Console() {
                           </div>
                           <Badge status={m.health} />
                         </div>
-                        {d.f5 ? (
+                        {(d.f5 || (stage && d.vendor==="F5")) ? (
                           <p className="block-note">Pool {s.group} · 모니터 {s.f5Monitor ?? "미수집"}<br/>
                             session {m.f5Session ?? "미수집"} · state {m.f5State ?? "미수집"}
-                            {!recentSnapshot(d) && " · 이전 수집본"}</p>
+                            {!stage && !recentSnapshot(d) && " · 이전 수집본"}</p>
                         ) : liveAlteon(d) ? (
                           <p className="block-note">
                             그룹 관리 {groupAdmin(m.enabled)} · Real 운영 {realOperation(m.operReal)} · Real 후보 설정 {m.realAdmin ?? "미수집"}<br />
                             그룹 동작 {m.groupRuntime ?? "미수집"} · 검사 설정 {m.check || "—"} · 운영 검사 {m.runtimeCheck || "—"}
-                            {!recentSnapshot(d) && " · 이전 수집본"}
+                            {!stage && !recentSnapshot(d) && " · 이전 수집본"}
                           </p>
                         ) : m.realAdmin && (
                           <p className="block-note">Real 설정 {m.realAdmin} · Real 운영 {m.operReal || "미확인"} · 그룹 관리 {m.enabled === -1 ? "미확인" : m.enabled ? "ENA" : "DIS"} · 검사 설정 {m.check || "—"} · 운영 검사 {m.runtimeCheck || "—"}</p>
@@ -2284,7 +2362,12 @@ export default function Console() {
                                   ? "ENA"
                                   : "DIS"}
                             </span>
-                            {d.f5 ? <button className="btn compact" disabled={busy || loading}
+                            {stage ? <button className="btn compact" disabled={busy||loading||!canOperate(state.account,s)}
+                              aria-label={m.name+" "+(m.enabled?"DIS":"ENA")} onClick={()=>{
+                                setReason(m.enabled?"정기 점검을 위한 트래픽 제외":"정기 점검 종료 후 서비스 복귀");
+                                setModal({type:"member",item:m});
+                              }}>{d.vendor==="F5"?"Pool 멤버 ":d.vendor==="Alteon"?"그룹 멤버 ":""}{m.enabled?"DIS":"ENA"}</button> :
+                            d.f5 ? <button className="btn compact" disabled={busy || loading}
                               onClick={()=>setModal({type:"f5Control",item:m})}>Pool 멤버 ENA/DIS</button> :
                             d.vendor === "Alteon" && d.source === "live" ?
                               <button className="btn compact" disabled={busy || loading}
@@ -2433,6 +2516,7 @@ export default function Console() {
                         </strong>
                       </div>
                     </div>
+                    {stage && <p className="show-pool"><strong>변경 후 정상 활성 멤버</strong> {remaining + (!m.enabled && m.health==="up" ? 1:0)}대 · 관리 설정만 변경하며 Health는 유지됩니다.</p>}
                     {!!m.enabled && remaining === 0 && (
                       <div className="notice warning">
                         <TriangleAlert size={18} />
@@ -2472,7 +2556,7 @@ export default function Console() {
                     </button>
                     <button
                       className={`btn ${m.enabled ? "danger" : "primary"}`}
-                      disabled={busy || reason.trim().length < 2}
+                      disabled={busy || reason.trim().length < 2 || (stage && !!m.enabled && remaining===0)}
                     >
                       {busy
                         ? "적용 중…"
@@ -2507,12 +2591,12 @@ export default function Console() {
                     </div>
                     <DeviceBadge device={d} />
                   </div>
-                  <DeviceAccess
+                  {!stage && <DeviceAccess
                     key={d.id + "/" + (d.port ?? 443)}
                     device={d}
                     account={state.account}
                     preview={state.preview}
-                  />
+                  />}
                   {owner && isTarget(d) && !state.preview && (
                     <button
                       className="btn"
@@ -2564,6 +2648,10 @@ export default function Console() {
                     <AlteonDetails facts={d.alteon} />
                     <AlteonNetwork facts={d.alteon} />
                   </>}
+                  {stage && owner && <div className="detail-actions">
+                    <button className="btn" onClick={()=>navigate("integrations")}>연결 관리</button>
+                    <button className="btn primary" onClick={()=>mutate("/demo/collect",{deviceId:d.id})}>지금 수집</button>
+                  </div>}
                   {d.source !== "demo" && (
                     <div className="detail-actions">
                       {d.error && <p className="warn-text">{d.error}</p>}
@@ -2659,7 +2747,12 @@ export default function Console() {
                 </div>
               );
             })()}
-          {modal.type === "guide" && (
+          {stage && modal.type === "guide" && <div className="modal-body guide">
+            <h3>발표 데모 사용법</h3>
+            <p>왼쪽 14개 메뉴를 자유롭게 선택하거나 Shift + ← / → 로 이동하세요. 상단 시연 가이드에서 각 화면의 설명을 볼 수 있습니다.</p>
+            <h3>첫 시연</h3><p>서비스 · 서버에서 고객 포털의 상세 보기를 열고 첫 멤버의 DIS를 적용합니다. 같은 멤버의 ENA로 복구한 뒤 변경 이력에서 사유와 결과를 확인하세요.</p>
+            <h3>데이터 초기화</h3><p>이 화면에서는 장비나 운영 서버에 연결하지 않습니다. 브라우저를 다시 로드하거나 상단 초기화를 누르면 모의 데이터가 처음 상태로 돌아옵니다.</p></div>}
+          {!stage && modal.type === "guide" && (
             <div className="modal-body guide">
               <div className="notice">
                 <CircleHelp size={20} />

@@ -117,9 +117,15 @@ export function CapturePanel(props: Props) {
     );
   return <CaptureConsole {...props} />;
 }
+let showCapture: { deviceId: string; plan: CapturePlan; file?: PacketFile } | undefined;
+
 function CaptureConsole({ state, initial, live, connect }: Props) {
+  const presentation = !live && state.account.id.startsWith("show-") && state.devices.every(d => d.source === "demo");
   const devices = state.devices.filter(isTarget);
+  const prior = presentation && devices.some(d => d.id === showCapture?.deviceId)
+    ? showCapture : undefined;
   const initialId =
+    prior?.deviceId ||
     devices.find((d) => d.id === initial)?.id ||
     (live ? devices.find((d) => d.paired)?.id : "") ||
     devices[0]?.id ||
@@ -127,10 +133,13 @@ function CaptureConsole({ state, initial, live, connect }: Props) {
   const [deviceId, selectDevice] = useState(initialId);
   const device = devices.find((d) => d.id === deviceId);
   const alt = device?.vendor === "Alteon";
-  const [plan, setPlan] = useState(() => first(state, initialId));
+  const [plan, setPlan] = useState(() => prior?.plan || first(state, initialId));
   const [file, setFile] = useState<PacketFile | undefined>(() =>
-    !live ? demoFile({ ...plan, host: plan.host || "10.100.1.10" }) : undefined,
+    prior ? prior.file : !live ? demoFile({ ...plan, host: plan.host || "10.100.1.10" }) : undefined,
   );
+  useEffect(() => {
+    if (presentation) showCapture = {deviceId, plan, file};
+  }, [presentation, deviceId, plan, file]);
   const [version, setVersion] = useState(0),
     [busy, setBusy] = useState(false),
     [review, setReview] = useState(false),
@@ -225,6 +234,20 @@ function CaptureConsole({ state, initial, live, connect }: Props) {
     show(parsePackets(data, r.name));
     setNotice("수집 파일을 열었습니다. SHA-256 검증 완료");
   }
+  function preview(p: CapturePlan) {
+    const sample = demoFile(p);
+    show(sample);
+    const summary = p.host + (p.port ? ":" + p.port : "") + " · " +
+      p.proto.toUpperCase() + " · " + sample.frames.length + "패킷";
+    setNotice(presentation ? "모의 캡처 완료 · " + summary +
+      (p.proto === "tcp" && p.direction === "both" && p.flag === "any" &&
+      (!p.alteon || p.alteon.portDirection === "both")
+        ? " · 아래 분석에서 SYN 재전송과 RST를 확인하세요." : "")
+      : "예시 패킷을 표시합니다. 선택한 조건에 맞춰 모의 데이터를 생성했습니다.");
+    if (presentation && device) window.dispatchEvent(new CustomEvent("l4-show-log", {detail: {
+      action: "모의 패킷 캡처", deviceId, target: device.name, reason: summary,
+    }}));
+  }
   async function run(
     op: "start" | "stop" | "status" | "clear" | "probe",
     quiet = false,
@@ -239,12 +262,7 @@ function CaptureConsole({ state, initial, live, connect }: Props) {
     }
     try {
       if (!live) {
-        if (op === "start") {
-          show(demoFile(plan));
-          setNotice(
-            "예시 패킷을 표시합니다. 선택한 조건에 맞춰 모의 데이터를 생성했습니다.",
-          );
-        }
+        if (op === "start") preview(plan);
         return;
       }
       const r = await action(
@@ -313,7 +331,11 @@ function CaptureConsole({ state, initial, live, connect }: Props) {
             void work(async () => {
               if (upload.size > maxFile)
                 throw Error("파일당 최대 32 MiB까지 열 수 있습니다.");
-              show(parsePackets(await upload.arrayBuffer(), upload.name));
+              const data = parsePackets(await upload.arrayBuffer(), upload.name);
+              show(data);
+              if (presentation) window.dispatchEvent(new CustomEvent("l4-show-log", {detail: {
+                action: "로컬 PCAP 분석", target: "브라우저 파일", reason: data.frames.length + "패킷",
+              }}));
               setNotice(
                 "관리 PC에서 파일을 열었습니다. 패킷은 웹 서버로 전송되지 않습니다.",
               );
@@ -437,6 +459,19 @@ function CaptureConsole({ state, initial, live, connect }: Props) {
             </small>
           </div>
         )}
+        {presentation && device && <div className="pkt-line" style={{margin: "12px 0", flexWrap: "wrap"}}>
+          <strong>분석 예제</strong>
+          {(["tcp", "udp", "icmp"] as const).map(proto => <button
+            type="button" className="btn" disabled={locked} key={proto}
+            onClick={() => {
+              const preset = first(state, deviceId);
+              const p = { ...preset, proto, host: preset.host || "192.0.2.10",
+                port: proto === "icmp" ? "" : proto === "udp" ? "53" : preset.port || "443" };
+              setPlan(p);
+              preview(p);
+            }}
+          >{proto === "tcp" ? "TCP 지연과 연결 초기화" : proto === "udp" ? "UDP 53" : "ICMP 왕복"}</button>)}
+        </div>}
         {live && alt && (
           <details className="pkt-guide" open={!device?.paired}>
             <summary>Alteon 준비 및 원본 반출</summary>
