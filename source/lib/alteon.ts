@@ -55,6 +55,7 @@ export const networkFacts = z.object({
 
 // A deliberately narrow, signed projection. Never persist raw vendor replies.
 export const alteonFacts = z.object({
+  control: z.literal("approved-v1").optional(),
   network: networkFacts.optional(),
   hostname: label.optional(),
   model: label.optional(),

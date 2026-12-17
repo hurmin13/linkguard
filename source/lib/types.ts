@@ -75,6 +75,8 @@ export type Member = {
   revision: number;
   blocked?: string;
   realAdmin?: string;
+  operReal?: string;
+  groupRuntime?: string;
   check?: string;
   runtimeCheck?: string;
 };

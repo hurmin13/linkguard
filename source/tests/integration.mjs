@@ -949,6 +949,11 @@ try {
           .status,
         400,
       );
+      if (vendor === "Alteon") {
+        assert.equal((await begin(change(current.members[0], false), memberAuth)).status, 409);
+        assert.equal((await begin(change(current.members[0], false))).status, 409);
+        assert.equal((await lab({vendor,set:{}})).writes,0);
+      } else {
       const dis = await run(change(current.members[0], false), memberAuth);
       assert.equal(dis.ok, true, dis.error);
       const after = await state();
@@ -960,6 +965,7 @@ try {
       assert.equal(ena.ok, true, ena.error);
       assert.equal((await state()).members[0].enabled, 1);
       assert.equal((await lab({ vendor, set: {} })).writes, 2);
+      }
       if (vendor === "F5") {
         await lab({ vendor, set: { shared: true } });
         const shared = await run(change((await state()).members[0], false));

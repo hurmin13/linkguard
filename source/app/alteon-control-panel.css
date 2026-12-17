@@ -1,0 +1,110 @@
+.alc-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  color: var(--text);
+  font-size: 14px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.alc-target,
+.alc-scope {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.alc-target > div,
+.alc-impact li > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.alc-target strong,
+.alc-impact strong,
+.alc-impact h3,
+.alc-intent {
+  color: var(--ink);
+  font-size: 15px;
+}
+.alc-target strong {
+  font-size: 17px;
+}
+.alc-scope {
+  padding: 4px;
+  gap: 4px;
+  border-radius: 10px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+}
+.alc-scope button {
+  border-radius: 7px;
+  min-height: 38px;
+  padding: 6px;
+  font-weight: 600;
+}
+.alc-scope [aria-pressed="true"] {
+  color: #fff;
+  background: #2f66eb;
+  box-shadow: var(--shadow);
+}
+.alc-intent,
+.alc-lock strong,
+.alc-risk,
+.alc-impact li,
+.alc-review .alc-ack {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.alc-intent strong {
+  margin-right: auto;
+}
+.alc-ena { color: var(--green); }
+.alc-dis { color: var(--red); }
+.alc-facts,
+.alc-impact p,
+.alc-impact li,
+.alc-risk {
+  font-size: 13px;
+}
+.alc-facts {
+  margin-top: -8px;
+  line-height: 1.65;
+}
+.alc-lock {
+  background: var(--warn-bg);
+  color: var(--warn);
+  padding: 12px 14px;
+  border-radius: 9px;
+}
+.alc-lock ul {
+  margin: 5px 0 0;
+  padding-left: 19px;
+  font-size: 13px;
+}
+.alc-impact p { margin-top: 3px; }
+.alc-impact ul {
+  list-style: none;
+  padding: 0;
+  margin: 9px 0 0;
+  max-height: 245px;
+  overflow: auto;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.alc-impact li {
+  padding: 10px 13px;
+  justify-content: space-between;
+}
+.alc-impact li + li { border-top: 1px solid var(--line); }
+.alc-impact li b { flex: none; }
+.alc-risk { align-items: flex-start; }
+.alc-risk svg { color: var(--warn); margin-top: 2px; }
+.alc-review .alc-ack { cursor: pointer; }
+.alc-footer { flex-wrap: wrap; }
+@media (max-width: 520px) {
+  .alc-target { grid-template-columns: minmax(0, 1fr); }
+  .alc-impact li { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .alc-footer .btn { padding-inline: 10px; }
+}

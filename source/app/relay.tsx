@@ -45,6 +45,7 @@ type Result = {
   signature?: string;
   payload?: string;
   writable?: boolean;
+  control?: string;
 };
 export async function jsonPost(
   url: string,
@@ -105,7 +106,7 @@ export async function local(path: string, data: unknown) {
 export async function labMode(d: Device) {
   const r = await local("lab-state", { deviceId: d.id });
   if (r.lab !== "2.3-RO" || (r.mode !== "pc" && r.mode !== "web"))
-    throw new Error("관리 PC에서 Dynamic Lab 2.3 RO를 실행하세요.");
+    throw new Error("관리 PC에서 Dynamic Lab 2.3 RO 또는 2.4를 실행하세요.");
   if (r.phase === "busy") throw new Error("관리 PC에서 조회 중입니다. 완료 후 확인하세요.");
   if (r.mode === "pc" && r.phase) {
     const help: Record<string, string> = {
@@ -125,18 +126,22 @@ export async function runRelay(
   change?: {
     member: string;
     revision: number;
+    scope?: "group" | "real";
     enabled: boolean;
     reason: string;
   },
 ) {
   const deviceId = d.id;
-  const { nonce, writable } = await local("challenge", { deviceId });
+  const { nonce, writable, control } = await local("challenge", { deviceId });
+  const guarded = !!change && d.vendor === "Alteon";
+  if (guarded && (!change.scope || control !== "approved-v1" || writable !== true))
+    throw new Error("PC의 1회 승인 대기 세션과 웹 수집을 확인하세요.");
   if (change && !writable)
     throw new Error("현재 PC가 조회 전용입니다. 제어 모드로 다시 실행하세요.");
   const job = await jsonPost("/api/link", {
     deviceId,
     action: "begin",
-    kind: change ? "change" : "sync",
+    kind: guarded ? "alteon-change-v1" : change ? "change" : "sync",
     nonce,
     ...change,
   });
@@ -304,6 +309,18 @@ export function RelayPanel({
           <p className="lab-help">관리 PC에서 L4-Unify.exe를 열고 각 장비의 웹 연결을 선택하세요.
             PC 연결 확인은 장비에 로그인하지 않습니다. Alteon 수집 후 각 장비의 마지막 웹 저장 시각을 확인하세요.
             2.3.1부터 포트·VLAN·라우팅 요약과 인증서 유형·만료일도 이 사이트에 저장됩니다.</p>
+          <details className="lab-help">
+            <summary>Alteon 서버 ENA/DIS · 1회 승인 도우미 2.4</summary>
+            <p>현재 수집본으로 서비스 · 서버에서 ENA/DIS 영향을 먼저 확인하세요. 장비별 실행은 별도 승인이 필요합니다.
+              두 HA 요약이 Active이고 모든 VRRP가 master여야 하며, DIS할 때는 영향 서비스마다 정상 대체 서버가 필요합니다.</p>
+            <p>도우미 2.4에서 웹 연결과 Real 운영 조회를 선택하면 조회 전용으로 운영 상태를 추가 확인할 수 있습니다.</p>
+            <p>그룹과 서버 전체 운영 명령은 모의 시험을 통과했습니다. 장비별 쓰기 호환성은 아직 검증되지 않았습니다.
+              일반 실행은 조회 전용입니다. 승인한 점검에서만 별도 실행 파일 Start-Approved-Control.cmd를 열고
+              해당 장비의 웹 연결과 1회 승인 대기를 선택하세요. 5분 이내에 웹 수집하고 PC에서 개별 확인합니다.</p>
+            <a className="btn compact" href="/L4-Unify-Lab-2.4.0.zip" download>
+              <Download size={16} />도우미 2.4 및 운영 매뉴얼 받기
+            </a>
+          </details>
           <div aria-live="polite">
             {results.map((r) => (
               <p className={r.ok ? "lab-result" : "warn-text lab-result"} key={r.id}>
@@ -352,7 +369,7 @@ export function RelayPanel({
                       ? "수집 지연"
                       : item.source === "live"
                         ? item.writable
-                          ? "제어 모드"
+                          ? item.vendor === "Alteon" ? "PC 승인 필요" : "제어 모드"
                           : "조회 전용"
                         : item.paired
                           ? "첫 수집 대기"

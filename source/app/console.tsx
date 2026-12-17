@@ -62,6 +62,7 @@ import { Migration } from "./migration";
 import { Operations, useWatch } from "./operations";
 import { blockChange } from "@/lib/guards";
 import { RelayPanel, runRelay, jsonPost, labMode } from "./relay";
+import { AlteonControlPanel } from "./alteon-control-panel";
 import { alteonCandidates, collectAlteon } from "@/lib/alteon";
 import { AlteonDetails } from "./alteon";
 import { AlteonPanel } from "./alteon-panel";
@@ -2036,6 +2037,8 @@ export default function Console() {
               ? (modal.item as Service).name
               : modal.type === "device"
                 ? (modal.item as Device).name
+                : modal.type === "alteonControl"
+                  ? "Alteon 서버 ENA/DIS 영향 확인"
                 : modal.type === "member"
                   ? `서버 ${(modal.item as Member).enabled ? "비활성화 (DIS)" : "활성화 (ENA)"}`
                   : modal.type === "account"
@@ -2136,7 +2139,7 @@ export default function Console() {
                       {d.source === "demo"
                         ? "데모 제어"
                         : d.writable
-                          ? "실장비 제어"
+                          ? d.vendor === "Alteon" ? "PC 승인 필요" : "실장비 제어"
                           : "조회 전용"}
                     </span>
                   </div>
@@ -2162,7 +2165,7 @@ export default function Console() {
                           <Badge status={m.health} />
                         </div>
                         {m.realAdmin && (
-                          <p className="block-note">Real 관리 {m.realAdmin} · 그룹 관리 {m.enabled === -1 ? "미확인" : m.enabled ? "ENA" : "DIS"} · 검사 설정 {m.check || "—"} · 운영 검사 {m.runtimeCheck || "—"}</p>
+                          <p className="block-note">Real 설정 {m.realAdmin} · Real 운영 {m.operReal || "미확인"} · 그룹 관리 {m.enabled === -1 ? "미확인" : m.enabled ? "ENA" : "DIS"} · 검사 설정 {m.check || "—"} · 운영 검사 {m.runtimeCheck || "—"}</p>
                         )}
                         <div className="member-card-bottom">
                           <span>
@@ -2178,7 +2181,11 @@ export default function Console() {
                                   ? "ENA"
                                   : "DIS"}
                             </span>
-                            <button
+                            {d.vendor === "Alteon" && d.source === "live" ?
+                              <button className="btn compact" disabled={busy || loading}
+                                onClick={() => setModal({type:"alteonControl",item:m})}>
+                                ENA/DIS 영향 확인
+                              </button> : <button
                               className={`switch ${m.enabled === 1 ? "on" : ""}`}
                               role="switch"
                               aria-checked={m.enabled === 1}
@@ -2196,10 +2203,10 @@ export default function Console() {
                               }}
                             >
                               <i />
-                            </button>
+                            </button>}
                           </div>
                         </div>
-                        {blockChange(d, m, ms) && (
+                        {d.vendor !== "Alteon" && blockChange(d, m, ms) && (
                           <p className="block-note">{blockChange(d, m, ms)}</p>
                         )}
                       </div>
@@ -2213,6 +2220,20 @@ export default function Console() {
                 </div>
               );
             })()}
+          {modal.type === "alteonControl" && (() => {
+            const selected = modal.item as Member;
+            const m = state.members.find(x => x.id === selected.id);
+            const s = state.services.find(x => x.id === m?.serviceId);
+            const d = state.devices.find(x => x.id === s?.deviceId);
+            if (!m || !s || !d || m.revision !== selected.revision || d.vendor !== "Alteon" || d.source !== "live")
+              return <p className="modal-body">수집본이 바뀌었습니다. 서비스에서 영향 범위를 다시 확인하세요.</p>;
+            return <AlteonControlPanel state={state} device={d} service={s} member={m} busy={busy || loading}
+              onCancel={() => setModal({type:"service",item:s})}
+              onRequest={(scope,reason) => void act(() => runRelay(d,{
+                member:m.id, revision:m.revision, reason, scope,
+                enabled:scope === "real" ? m.operReal === "DIS" : m.enabled === 0,
+              }))} />;
+          })()}
           {modal.type === "member" &&
             (() => {
               const m = modal.item as Member,
@@ -2222,7 +2243,7 @@ export default function Console() {
                 (x) =>
                   x.serviceId === s.id &&
                   x.id !== m.id &&
-                  x.enabled &&
+                    x.enabled === 1 &&
                   x.health === "up",
               ).length;
               return (
@@ -2539,9 +2560,10 @@ export default function Console() {
                 확인합니다.
               </p>
               <p>
-                ‘서비스 · 서버’에서 서비스 상세를 열고 서버의 ENA/DIS 스위치를
-                선택하세요. 대상을 확인하고 작업 사유를 입력하면 상태와 변경
-                이력이 함께 저장됩니다.
+                ‘서비스 · 서버’에서 서비스 상세를 열고 Alteon 서버의 ‘ENA/DIS 영향 확인’을 선택하세요.
+                ‘이 그룹에서만’과 ‘서버 전체’의 영향 서비스와 정상 대체 서버를 비교하세요.
+                실행하려면 장비 전체 권한, 최근 수집, HA 확인, 작업 사유와 관리 PC의 1회 승인이 필요합니다.
+                결과가 미확인이면 재전송하지 말고 다시 수집하세요.
               </p>
               <h3>장비 바로 접속</h3>
               <p>

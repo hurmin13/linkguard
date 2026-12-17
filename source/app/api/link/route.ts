@@ -7,6 +7,7 @@ import { expand, member, snapshot, supported, type Snapshot } from "@/lib/live";
 import { canOperate } from "@/lib/policy";
 import { mbps } from "@/lib/operations";
 import { blockChange } from "@/lib/guards";
+import { activeAlteon, controlPlan, controlReadback } from "@/lib/alteon-control";
 
 const output = (data: unknown) =>
   Response.json(data, { headers: { "Cache-Control": "no-store" } });
@@ -294,7 +295,8 @@ export async function POST(request: Request) {
 
     const { device: d, services, members } = expand(device, link);
     if (b.action === "begin") {
-      const change = b.kind === "change";
+      const guarded = b.kind === "alteon-change-v1";
+      const change = guarded || b.kind === "change";
       if (!change && (b.kind !== "sync" || !owner)) throw adminOnly();
       if (typeof b.nonce !== "string" || !/^[a-f0-9]{48}$/.test(b.nonce))
         throw new ApiError(400, "로컬 연결 확인이 필요합니다.");
@@ -311,14 +313,13 @@ export async function POST(request: Request) {
         if (
           m.revision !== b.revision ||
           typeof b.enabled !== "boolean" ||
-          Number(b.enabled) === m.enabled
+          (!guarded && Number(b.enabled) === m.enabled)
         )
           throw collision();
-        const block = blockChange(d, m, members);
-        if (block) throw new ApiError(409, block);
         if (
           typeof b.reason !== "string" ||
           b.reason.trim().length < 2 ||
+          (guarded && /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(b.reason)) ||
           b.reason.length > 300
         )
           throw new ApiError(400, "변경 사유는 2~300자로 입력하세요.");
@@ -332,6 +333,25 @@ export async function POST(request: Request) {
           enabled: Number(b.enabled),
           expected: m.enabled,
         };
+        if (guarded) {
+          if (device.vendor !== "Alteon" || (b.scope !== "group" && b.scope !== "real"))
+            throw new ApiError(400, "그룹 또는 Real 범위를 선택하세요.");
+          if (!owner && !(account.scope.all || account.scope.devices.includes(d.id)))
+            throw new ApiError(403, "전체 영향 범위에 대한 장비 권한이 필요합니다.");
+          const plan = controlPlan(d, s, m, services, members, b.scope, account, now);
+          if (!plan.allowed) throw new ApiError(409, plan.blockers.join(" "));
+          if (Number(b.enabled) !== plan.desired) throw collision();
+          Object.assign(detail, {
+            scope:b.scope, actor:actual.name, reason, revision:link.revision,
+            group:s.group, real:m.name, ip:m.ip, realPort:m.port, expected:plan.expected,
+            affected:plan.affected.map(id => id.split("/")[1]).sort(),
+          });
+          target = (b.scope === "real" ? "Real 전체" : "그룹 " + s.group) +
+            " · " + target + " · 영향 서비스 " + plan.affected.length + "개";
+        } else {
+          const block = blockChange(d, m, members);
+          if (block) throw new ApiError(409, block);
+        }
       }
       const jobId = crypto.randomUUID();
       const job = {
@@ -356,6 +376,8 @@ export async function POST(request: Request) {
           ),
         );
       const lock = JSON.stringify({ ...job, actorId: actual.id });
+      if (enc.encode(JSON.stringify({payload,signature,deviceId:device.id})).length >= 16000)
+        throw new ApiError(413, "영향 범위가 PC 승인 요청 한도를 초과합니다.");
       const actions = [
         sql
           .prepare(
@@ -419,11 +441,19 @@ export async function POST(request: Request) {
       : null;
     let failure: string | null = null,
       checkedAt = link.checkedAt;
-    if (response.ok !== true)
+    const guarded = job.kind === "alteon-change-v1";
+    if (guarded && (device.vendor !== "Alteon" || link.revision !== job.revision))
+      throw collision();
+    if (guarded && data) data.writable = false;
+    const readback = guarded && response.ok === true ? snapshot.safeParse(response.snapshot) : null;
+    if (guarded && response.ok === true && (!readback?.success || !data || response.writable !== false ||
+        !activeAlteon(readback.data) || !controlReadback(data,readback.data,job)))
+      failure = "변경 후 전체 상태가 예상과 일치하지 않습니다. 재시도 전에 다시 수집하세요.";
+    else if (response.ok !== true)
       failure = String(response.error || "장비 요청 실패").slice(0, 300);
-    else if (job.kind === "sync") {
-      if (!owner) throw adminOnly();
-      const parsed = snapshot.safeParse(response.snapshot);
+    else if (job.kind === "sync" || guarded) {
+      if (!guarded && !owner) throw adminOnly();
+      const parsed = readback ?? snapshot.safeParse(response.snapshot);
       if (!parsed.success)
         throw new ApiError(
           422,
@@ -478,10 +508,12 @@ export async function POST(request: Request) {
         ...v,
         services: readings,
         history,
-        writable: !v.alteon && response.writable === true,
+        writable: !guarded && response.writable === true &&
+          (device.vendor !== "Alteon" || v.alteon?.control === "approved-v1"),
       };
       checkedAt = at;
     } else {
+      if (device.vendor === "Alteon" || job.kind !== "change") throw collision();
       const m = member.safeParse(response.member);
       const prior = data?.members.find((x) => x.id === job.member);
       if (
@@ -499,7 +531,7 @@ export async function POST(request: Request) {
       Object.assign(prior, m.data);
     }
     const result = failure
-      ? job.kind === "change"
+      ? job.kind === "change" || (guarded && !(response.ok === false && response.sent === false))
         ? "unknown"
         : "failed"
       : "success";

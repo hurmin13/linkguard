@@ -39,6 +39,8 @@ export const member = z.object({
   sessions: z.number().int().nonnegative().nullable(),
   blocked: label,
   realAdmin: label.optional(),
+  operReal: z.enum(["ENA", "DIS", "미확인"]).optional(),
+  groupRuntime: z.enum(["running", "failed", "disabled", "overloaded", "미확인"]).optional(),
   check: label.optional(),
   runtimeCheck: label.optional(),
 });
@@ -80,12 +82,12 @@ export function expand(d: Device, link: typeof links.$inferSelect | undefined) {
     const v: Snapshot | null = link.snapshot ? JSON.parse(link.snapshot) : null;
     ds.paired = true;
     ds.port = link.port;
-    ds.writable = !!v?.writable;
+    ds.writable = v?.writable === true && d.vendor !== "Alteon";
     ds.note = v?.note;
     ds.error = link.error || "";
     ds.checkedAt = link.checkedAt || "";
     ds.busy = link.until > Date.now();
-    if (link.job && !ds.busy && JSON.parse(link.job).kind === "change")
+    if (link.job && !ds.busy && ["change","alteon-change-v1"].includes(JSON.parse(link.job).kind))
       ds.error =
         "직전 변경 결과를 확인하지 못했습니다. 지금 수집으로 상태를 확인하세요.";
     ds.stale =
@@ -104,7 +106,7 @@ export function expand(d: Device, link: typeof links.$inferSelect | undefined) {
       ds.haRole = v.haRole;
       if (d.vendor === "Alteon" && v.alteon) {
         ds.alteon = v.alteon;
-        ds.writable = false;
+        ds.writable = v.writable === true && v.alteon.control === "approved-v1" && !ds.error && !ds.stale;
       }
       if (v.software) {
         ds.version = v.software.version;
