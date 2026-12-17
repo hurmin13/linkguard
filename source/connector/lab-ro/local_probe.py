@@ -29,7 +29,7 @@ def main():
     from tkinter import ttk
     files,_=ro.registry(lab)
     root=tk.Tk()
-    root.title('L4 Unify 2.3 RO  |  Alteon 일회성 조회')
+    root.title('L4 Unify 2.3.1 RO  |  Alteon 일회성 조회')
     frame=ttk.Frame(root,padding=22)
     frame.grid()
     ttk.Label(frame,text='Alteon • HTTPS 443   /   읽기 전용',font=('Malgun Gothic',14,'bold')).grid(columnspan=4,sticky='w')

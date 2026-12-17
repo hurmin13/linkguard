@@ -7,7 +7,7 @@
 저장소 최상위에서 `cd source`를 실행한 다음 아래 명령을 사용합니다. 웹 검사는 Node.js 22.13 이상과 npm을 사용하며, 의존성 설치에는 인터넷 연결이 필요합니다.
 
 ```sh
-python -I -B -X utf8 connector/lab-ro/test_ro.py
+python -I -B -X utf8 -m unittest discover -s connector/lab-ro -p "test_*.py"
 node scripts/prepare-offline.mjs
 npm run install:ci
 node --test "tests/*.test.mjs"
@@ -25,7 +25,7 @@ python -B -X utf8 -m unittest discover -s tests -p "test_*.py"
 
 - 웹 앱은 app, lib, db, worker 폴더를 사용합니다. 드리즐 마이그레이션은 drizzle에 있습니다. DB와 시연용 샘플은 구분합니다.
 - 관리 PC의 Python 모듈은 connector에 있습니다. connector/lab-ro는 상위 connector의 모듈 네 개를 SHA-256으로 대조합니다.
-- 소스 보관본에서는 Python 3.10 이상으로 `python -I -B -X utf8 connector/lab-ro/test_ro.py`를 실행합니다. 오프라인 테스트에 실장비 계정은 필요하지 않습니다.
+- 소스 보관본에서는 Python 3.10 이상으로 `python -I -B -X utf8 -m unittest discover -s connector/lab-ro -p "test_*.py"`를 실행합니다. 오프라인 테스트에 실장비 계정은 필요하지 않습니다.
 - 웹 테스트 전에는 이 폴더에서 `node scripts/prepare-offline.mjs`를 실행합니다. 로컬 검사용 호스팅 예시 파일을 만들며 이미 있는 설정은 유지합니다. 예시 파일은 배포용이 아닙니다.
 - 별도 배포 시 해당 비공개 프로젝트에 맞춰 호스팅 설정, 인증 경계, 허용 장비 및 고정 지문을 검토해야 합니다. 도메인 치환 후에는 변경된 모듈의 해시도 다시 계산해야 합니다. 운영 환경의 장비 연결 파일과 인증서는 이 저장소에 올리지 마세요.
 - 원본 실행기는 Launcher.cs를 사용합니다. 실행용 ZIP과 컴파일한 실행 파일은 별도 비공개 배포에서 관리합니다.

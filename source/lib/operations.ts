@@ -74,6 +74,12 @@ export function incidents(
     else if (!device.restricted) {
       const facts = device.alteon;
       if (facts) {
+        if (facts.vrrp.length && !["Active","Standby"].includes(device.haRole)) {
+          const initialized=facts.vrrp.filter(r=>r.state==="init").length;
+          add("ha-unknown", "정보", "HA 역할 미확인",
+            "Switch HA " + (facts.switchState || "—") + " · VRRP " + (facts.vrrpState || "—") +
+            " · init " + initialized + "/" + facts.vrrp.length + "개 · 피어 관계 확인 필요");
+        }
         for (const [tag, label, ports] of [
           ["ports", "물리 포트", facts.ports],
           ["interfaces", "IP 인터페이스", facts.interfaces],
@@ -164,7 +170,7 @@ export function incidents(
         "none",
         "긴급",
         "정상 활성 서버 없음",
-        "장애 " +
+        (device.vendor === "Alteon" && device.source==="live" ? "그룹 ENA 중 Health down " : "장애 ") +
           down.length +
           "개 · 비활성 " +
           ms.filter((m) => m.enabled === 0).length +

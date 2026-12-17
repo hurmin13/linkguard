@@ -34,6 +34,7 @@ type Props = {
   busy: boolean;
   refresh: () => Promise<void>;
   collect: () => Promise<void>;
+  collectLabel: string;
   connect: () => void;
 };
 type Check = { ok: boolean; text: string };
@@ -178,6 +179,7 @@ export function Software({
   busy,
   refresh,
   collect,
+  collectLabel,
   connect,
 }: Props) {
   const demo = !live,
@@ -524,7 +526,7 @@ export function Software({
               onClick={tab === "전송 이력" ? () => refresh() : () => collect()}
             >
               <RefreshCw size={15} />
-              {tab === "전송 이력" ? "이력 갱신" : "전체 수집"}
+              {tab === "전송 이력" ? "이력 갱신" : collectLabel}
             </button>
           )}
         </div>

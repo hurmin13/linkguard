@@ -36,6 +36,6 @@ class Launcher {
                 if(proc.ExitCode!=0) throw new Exception("시작 또는 실행 중 오류가 발생했습니다. 18741 포트를 기존 LAB이 사용 중이면 해당 창에서 Q로 종료하세요. 자세한 오류는 Start-L4-Lab.cmd에서 확인할 수 있습니다.");
             }
             return 0;
-        } catch(Exception ex) { if(!check) MessageBox.Show(ex.Message,"L4 Unify 2.3 RO",MessageBoxButtons.OK,MessageBoxIcon.Warning); return 1; }
+        } catch(Exception ex) { if(!check) MessageBox.Show(ex.Message,"L4 Unify 2.3.1 RO",MessageBoxButtons.OK,MessageBoxIcon.Warning); return 1; }
     }
 }

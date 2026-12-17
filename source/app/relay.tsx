@@ -22,6 +22,7 @@ import { Mark } from "./overview";
 type Result = {
   lab?: string;
   mode?: "pc" | "web";
+  build?: string;
   ucs?: boolean;
   backupKind?: "ucs" | "alteon-dump";
   backup?: import("@/lib/backup").BackupState;
@@ -105,6 +106,18 @@ export async function labMode(d: Device) {
   const r = await local("lab-state", { deviceId: d.id });
   if (r.lab !== "2.3-RO" || (r.mode !== "pc" && r.mode !== "web"))
     throw new Error("관리 PC에서 Dynamic Lab 2.3 RO를 실행하세요.");
+  if (r.phase === "busy") throw new Error("관리 PC에서 조회 중입니다. 완료 후 확인하세요.");
+  if (r.mode === "pc" && r.phase) {
+    const help: Record<string, string> = {
+      idle:"장비 로그인 전 · 관리 PC에서 웹 연결을 선택하세요.",
+      tls:"인증서 지문 확인 완료 · 아직 로그인 전입니다.",
+      auth:"인증 또는 권한 오류로 중단 · 관리 PC의 API 진단을 확인하세요.",
+      failed:"이전 조회 중단 · 관리 PC의 API 진단을 확인하세요.",
+      expired:"PC 인증 시간 만료 · 관리 PC에서 다시 연결하세요.",
+      closed:"관리 PC에서 이 장비의 연결을 종료했습니다.",
+    };
+    if (Object.hasOwn(help,r.phase)) throw new Error(help[r.phase]);
+  }
   return r.mode;
 }
 export async function runRelay(
@@ -220,14 +233,14 @@ export function RelayPanel({
               실행하세요.
             </p>
           </div>
-          {labReady ? <a className="btn primary" href="/L4-Unify-Lab-2.3-RO.zip" download><Download size={17} />조회 도우미 받기</a> : <SiteLink />}
+          {labReady ? <a className="btn primary" href="/L4-Unify-Lab-2.3.1-RO.zip" download><Download size={17} />조회 도우미 2.3.1 받기</a> : <SiteLink />}
         </div>
         <div className="stepgrid">
           {(labReady ? [
             {
               icon: Monitor,
               title: "관리 PC에서 실행",
-              body: "조회 도우미의 압축을 풀고 L4-Unify.exe를 실행하세요. 기존 연결 프로그램이 열려 있다면 작업 종료 후 Q로 닫으세요.",
+              body: "조회 도우미의 압축을 풀고 L4-Unify.exe를 실행하세요. 기존 프로그램은 작업이 끝난 뒤 정상 종료하세요.",
             },
             {
               icon: FileKey2,
@@ -276,10 +289,10 @@ export function RelayPanel({
           <div className="panel-head">
             <div>
               <h2>Alteon 일괄 조회</h2>
-              <p>Dynamic Lab 2.3 RO · 기존 연결 파일과 저장 지문을 사용합니다.</p>
+              <p>조회 도우미 2.3.1 RO · 기존 연결 파일과 저장 지문을 사용합니다.</p>
             </div>
             <div className="connbuttons">
-              {!labReady && <a className="btn" href="/L4-Unify-Lab-2.3-RO.zip" download>
+              {!labReady && <a className="btn" href="/L4-Unify-Lab-2.3.1-RO.zip" download>
                 <Download size={16} />조회 도우미 받기
               </a>}
               <button className="btn" disabled={busy || !candidates.length}
@@ -288,8 +301,9 @@ export function RelayPanel({
                 onClick={() => batch(false)}>Alteon 수집</button>
             </div>
           </div>
-          <p className="lab-help">PC에서 L4-Unify.exe를 실행한 뒤 장비별 웹 연결을 선택하세요.
-            PC 연결 확인은 장비에 로그인하지 않습니다. 수집은 관리 PC에서 허용한 HTTPS 443 장비만 대상으로 합니다.</p>
+          <p className="lab-help">관리 PC에서 L4-Unify.exe를 열고 각 장비의 웹 연결을 선택하세요.
+            PC 연결 확인은 장비에 로그인하지 않습니다. Alteon 수집 후 각 장비의 마지막 웹 저장 시각을 확인하세요.
+            2.3.1부터 포트·VLAN·라우팅 요약과 인증서 유형·만료일도 이 사이트에 저장됩니다.</p>
           <div aria-live="polite">
             {results.map((r) => (
               <p className={r.ok ? "lab-result" : "warn-text lab-result"} key={r.id}>

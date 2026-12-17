@@ -11,6 +11,8 @@ import hmac
 from pathlib import Path
 import alteon_ro as a
 import inventory as inv
+import diagnostics
+from network_projection import project as network_facts
 
 BASE=Path(__file__).resolve().parent
 
@@ -31,10 +33,29 @@ def web_snapshot(lab,rec):
         if err and err.get('http')==401:
             reason+=' · 자동 재인증 중지 · 관리 PC에서 해당 장비 계정 확인'
         raise lab.Problem(reason)
+    # The verified v2.8 adapter builds opaque IDs with this same helper.
+    from vendors import key as object_id
+    d=rec['data']
+    for table,keys in ((a.VIRTUAL,('VirtServerIndex',)), (a.GROUP,('Index',)),
+                       (a.REAL,('Index',)), (a.PART,('ServSeventhPartIndex','SeventhPartIndex')),
+                       (a.OPER,('RealServGroupIndex','ServIndex')),
+                       (a.LIVE,('VirtServIndex','SvcIndex','RealServIndex'))):
+        rows=d.get(table,[])
+        if len(inv.index(rows,*keys))!=len(rows):
+            raise lab.Problem('Alteon 식별자 누락 또는 중복 · '+table)
+    identities={}
+    for svc in d.get(a.SERVICE,[]):
+        if any(svc.get(k) in ('',None) for k in ('ServIndex','Index')):
+            raise lab.Problem('서비스 식별자 누락')
+        ident=[str(svc['ServIndex']),str(svc['Index'])]
+        label='/'.join(ident)
+        if label in identities:
+            raise lab.Problem('중복되거나 모호한 서비스 식별자')
+        identities[label]=ident
     adapter=lab.relay.ADAPTERS['Alteon'](CachedAPI(rec))
     result=adapter.execute({'kind':'sync'},False)
+    result['writable']=False
     snap=result['snapshot']
-    d=rec['data']
     snap['haRole']=inv.role(d)
     cpu=d.get('mpCpuStatsUtil4Seconds')
     if type(cpu) in (int,float) and 0<=cpu<=100:
@@ -47,39 +68,78 @@ def web_snapshot(lab,rec):
     for key in ('sessions','cps'):
         if type(facts[key])!=int or not 0<=facts[key]<2**53:
             facts[key]=None
-    for key in ('model','throughput'):
-        if facts[key] is not None:
-            facts[key]=str(facts[key])
+    if not isinstance(facts['hostname'],str):
+        facts['hostname']=None
+    for key in ('model','uptime','switchState','vrrpState','throughput'):
+        raw=facts[key]
+        facts[key]=str(raw) if type(raw) in (str,int,float) else None
     facts['vrrp']=[{'index':str(x['Index']),'state':inv.code(x.get('State'),inv.VSTATE)}
                    for x in d.get(a.VRRP,[]) if x.get('Index') is not None]
     for table,field,name in [('PortInfoTable','Link','ports'),('IpIntfInfoTable','Status','interfaces')]:
         if table in d:
             facts[name]={'total':len(d[table]),'down':sum(str(x.get(field))=='2' for x in d[table])}
+    if network:=network_facts(d):
+        facts['network']=network
     snap['alteon']={k:v for k,v in facts.items() if v is not None}
-    snap['note']='Alteon 읽기 전용 · 후보 구성과 운영 상태 결합 · HA '+snap['haRole']
-    if facts['hostname']:
-        snap['note']+=' · 호스트 '+str(facts['hostname'])[:80]
-    if facts.get('ports',{}).get('down'):
-        snap['note']+=' · 포트 down '+str(facts['ports']['down'])+'개'
-
-    links=inv.topology(rec['data'])
-    if len(links)!=len(snap['members']):
-        raise lab.Problem('서비스 매핑 수 불일치')
-    by_service={}
-    for m,row in zip(snap['members'],links):
-        if str(m['name'])!=row['real'] or m['ip']!=row['ip']:
-            raise lab.Problem('멤버 식별 실패')
+    # Topology has one placeholder per empty service. It is useful for the
+    # metric and persistence, but never represents a real server.
+    services={s['id']:s for s in snap['services']}
+    members={(m['serviceId'],m['name']):m for m in snap['members']}
+    if len(services)!=len(snap['services']) or len(members)!=len(snap['members']):
+        raise lab.Problem('서비스 또는 그룹 멤버 중복')
+    populated={str(op['RealServGroupIndex']) for op in d.get(a.OPER,[])}
+    seen=set()
+    empty=0
+    for row in inv.topology(d):
+        ident=identities.get(row['service'])
+        if not ident or not row['group'] or not row['vip']:
+            raise lab.Problem('서비스와 VIP 또는 그룹 연결 미확인')
+        proto=row['proto'] if row['proto'] in inv.PROTO.values() else '—'
+        sid=object_id('svc',ident,row['vip'],int(row['vport'] or 0),proto,row['group'])
+        s=services.get(sid)
+        if not s or s['group']!=row['group'] or s['vip']!=row['vip']:
+            raise lab.Problem('서비스 식별 실패')
+        seen.add(sid)
+        s['algorithm']=row['metric']
+        s['persistence']=row['persistence']
+        if not row['real'] and row['group'] not in populated:
+            empty+=1
+            continue
+        m=members.pop((sid,row['real']),None)
+        if not m or not row['ip'] or m['ip']!=row['ip']:
+            raise lab.Problem('서비스별 멤버 식별 실패')
+        if m['port']!=int(row['rport'] or row['configuredPort'] or 0):
+            raise lab.Problem('서비스와 Real Port 매핑 불일치')
+        m['enabled']={'ENA':1,'DIS':0}.get(row['admin'],-1)
         m['health']={'up':'up','failed':'down'}.get(row['health'],'unknown')
         m['blocked']='읽기 전용 · 제어 잠금'
         m['realAdmin']=row['realAdmin']
         m['check']=str(row['check']) if row['check'] is not None else inv.U
-        m['runtimeCheck']=str(row['runtimeCheck'] or inv.U)
-        by_service[m['serviceId']]=row
-    for s in snap['services']:
-        if s['id'] in by_service:
-            row=by_service[s['id']]
-            s['algorithm']=row['metric']
-            s['persistence']=row['persistence']
+        m['runtimeCheck']=str(row['runtimeCheck']) if row['runtimeCheck'] is not None else inv.U
+    if members or seen!=set(services) or len(seen)!=len(identities):
+        raise lab.Problem('서비스 또는 그룹 멤버 매핑 누락')
+
+    notes=['Alteon 읽기 전용','HA '+snap['haRole']]
+    if hasattr(inv,'insights'):
+        reason=inv.insights(d).get('haReason')
+        if reason:
+            notes.append(str(reason)[:120])
+    if facts['hostname']:
+        notes.append('호스트 '+str(facts['hostname'])[:80])
+    for name,label in (('ports','포트'),('interfaces','IP 인터페이스')):
+        counts=facts.get(name)
+        if counts and counts['down']:
+            notes.append(f"{label} down {counts['down']}/{counts['total']}")
+    if empty:
+        notes.append(f'멤버 없는 서비스 {empty}건')
+    enabled=[m for m in snap['members'] if m['enabled']==1]
+    if enabled:
+        failed=sum(m['health']=='down' for m in enabled)
+        notes.append(f'그룹 ENA 멤버 {len(enabled)}건 중 Health 실패 {failed}건')
+        unknown=sum(m['health']=='unknown' for m in enabled)
+        if unknown:
+            notes.append(f'Health 미확인 {unknown}건')
+    snap['note']=' · '.join(notes)[:480]
     return result
 
 class SignedRead:
@@ -104,6 +164,8 @@ class Slot:
         self.until=self.due=0
         self.error=''
         self.last=next(inv.samples(host,1),None)
+        self.current=False
+        self.session='idle'
     def valid(self):
         reader=self.reader
         return reader is not None and not reader.fatal and time.monotonic()<self.until
@@ -115,12 +177,16 @@ class Slot:
         self.manager.publish()
     def store(self,rec):
         self.last=rec
+        self.current=True
+        if rec['status']!='ok':
+            self.session='auth' if any(e.get('http') in (401,403) for e in rec['events']) else 'failed'
         try:
             a.save(rec)
             self.error=''
         except Exception:
             self.error='PC 결과 저장 실패 · 폴더 권한 및 여유 공간 확인'
             self.forget()
+            self.session='failed'
         return rec
     def fetch(self,source):
         try:
@@ -143,19 +209,25 @@ class Slot:
             return '진행 중 · 중복 요청 생략'
         try:
             self.forget()
+            self.session='idle'
+            self.manager.server.sent.pop(self.host,None)
             c=a.registry(self.lab)[0].get(self.host)
             if not c:
                 self.store(a.failure(self.host,'NO_REGISTRATION'))
                 return '등록 파일 확인 필요'
+            stage='tls'
             try:
                 client=a.tls(self.lab,c)
                 if form.get('test') is True:
                     self.error=''
+                    self.session='tls'
                     return '저장 지문 일치 · TLS 검증 성공 (인증 전)'
+                stage='input'
                 self.reader=a.Reader(client,form['user'],form['password'])
             except Exception as exc:
-                self.store(a.failure(self.host,type(exc).__name__))
-                return '계정 입력 또는 TLS 확인 필요 · '+type(exc).__name__
+                code=diagnostics.local_code(exc,stage)
+                self.store(a.failure(self.host,code))
+                return diagnostics.MESSAGES[code]
             self.until=time.monotonic()+900
             rec=self.fetch('PC')
             if self.valid() and form.get('web') is True:
@@ -166,6 +238,8 @@ class Slot:
                 self.due=time.monotonic()+60
             if not self.bridge and not self.due:
                 self.forget()
+            if rec['status']=='ok' and not self.error:
+                self.session='web' if self.bridge else 'pc'
             self.manager.publish()
             return {'ok':'조회 완료','partial':'부분 수집 · 자동 조회 중지','failed':'실패 · 재인증 중지'}[rec['status']]
         finally:
@@ -175,15 +249,24 @@ class Slot:
             try:
                 if self.reader and not self.valid():
                     self.forget()
+                    self.session='expired'
                 elif self.due and time.monotonic()>=self.due:
                     self.fetch('AUTO')
             finally:
                 self.lock.release()
+    def phase(self):
+        if self.lock.locked():
+            return 'busy'
+        if self.session=='web' and not (self.bridge and self.valid()):
+            return 'expired'
+        return self.session
     def state(self):
         remaining=max(0,int(self.until-time.monotonic()))
+        last=self.last
         return dict(host=self.host,web=bool(self.bridge and self.valid()),scheduled=bool(self.due and self.valid()),
                     seconds=remaining,busy=self.lock.locked(),sent=self.manager.server.sent.get(self.host),
-                    error=self.error,last=inv.summary(self.last) if self.last else None)
+                    current=self.current,phase=self.phase(),diagnosis=diagnostics.report(last) if last else None,
+                    error=self.error,last=inv.summary(last) if last else None)
 
 class Manager:
     def __init__(self,lab,server):
@@ -237,6 +320,7 @@ class Manager:
             slot=self.slots[body['host']]
             with slot.lock:
                 slot.forget()
+                slot.session='closed'
             return {}
         if op=='diff':
             if body.get('host'):
@@ -300,7 +384,7 @@ def handler(lab):
                         return self.reply(404,{'error':'등록 정보와 허용 범위를 확인하세요.'})
                     slot=self.server.manager.slots[known[ident][1]]
                     mode='web' if slot.bridge and slot.valid() else 'pc'
-                    return self.reply(200,dict(lab='2.3-RO',mode=mode))
+                    return self.reply(200,dict(lab='2.3-RO',build='2.3.1',mode=mode,phase=slot.phase()))
                 except (ValueError,KeyError,TypeError,OSError,RecursionError):
                     return self.reply(400,{})
             if self.path!='/local':

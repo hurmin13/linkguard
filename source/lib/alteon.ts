@@ -5,8 +5,57 @@ const count = z.number().int().nonnegative().safe();
 const label = z.string().max(256);
 const links = z.object({ down: count, total: count }).refine((x) => x.down <= x.total);
 
+export function scopedLive(devices: Device[], scope: string) {
+  return devices.filter(d => d.source !== "demo" && (!scope ||
+    (d.vendor === "Alteon" && (scope === "alteon" || scope === "device/" + d.id))));
+}
+
+export function roleLabel(d: Device) {
+  if (d.restricted) return "—";
+  if (d.vendor !== "Alteon" || d.source === "demo") return d.haRole;
+  if (d.source !== "live" || !d.alteon) return "미확인";
+  if (d.stale || d.error || d.status !== "healthy") return "이전 수집 · " + (d.haRole || "미확인");
+  return d.haRole || "미확인";
+}
+
+
+const netNumber = z.number().int().nonnegative().max(4294967295);
+const netAddress = z.string().max(45).ip();
+const netMask = z.union([netAddress, netNumber.max(128)]);
+const netExpiry = z.string().max(32).regex(
+  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) +[0-9]{1,2} [0-9]{2}:[0-9]{2}:[0-9]{2} [0-9]{4}(?: GMT| UTC)?$/,
+);
+function netTable<T extends z.ZodTypeAny>(item: T, max: number) {
+  return z.object({
+    total: netNumber.max(50000),
+    rows: z.array(item).max(max),
+  }).refine(t => t.rows.length <= t.total).optional();
+}
+
+export const networkFacts = z.object({
+  ports: netTable(z.object({
+    id: netNumber, link: netNumber, mtu: netNumber,
+  }).partial(), 128),
+  interfaces: netTable(z.object({
+    id: netNumber, address: netAddress, mask: netMask,
+    vlan: netNumber, status: netNumber,
+  }).partial(), 64),
+  vlans: netTable(z.object({
+    id: netNumber, status: netNumber,
+  }).partial(), 128),
+  routes: netTable(z.object({
+    destination: netAddress, mask: netMask, gateway: netAddress,
+    interface: netNumber, metric: netNumber, type: netNumber,
+  }).partial(), 128),
+  certificates: netTable(z.object({
+    type: z.union([z.literal(3), z.literal(4), z.literal(5)]),
+    expires: netExpiry.optional(),
+  }), 64),
+});
+
 // A deliberately narrow, signed projection. Never persist raw vendor replies.
 export const alteonFacts = z.object({
+  network: networkFacts.optional(),
   hostname: label.optional(),
   model: label.optional(),
   uptime: label.optional(),

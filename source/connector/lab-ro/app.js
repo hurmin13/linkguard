@@ -74,17 +74,22 @@ async function collect(forms){
 }
 function card(s){
  const c=el('article'),r=s.last,d=r?.data||{},line=el('div',null,'line');
- line.append(el('h2',d.sysName||s.host),el('span',!r?'조회 전':r.status==='ok'?'수집 성공':r.status==='partial'?'부분 수집':'조회 실패','badge '+(!r?'muted':r.status==='ok'?'':'bad')));
+ const stale=!s.current||Date.now()-Date.parse(r?.at)>300000;
+ const origin={PC:'PC 조회',WEB:'웹 수집 요청',AUTO:'PC 주기 조회'}[r?.source]||'로컬 기록';
+ line.append(el('h2',d.sysName||s.host),el('span',!r?'조회 전':r.status==='ok'?(stale?'이전 기록':origin+' 성공'):r.status==='partial'?'부분 수집':'조회 실패','badge '+(!r||stale?'muted':r.status==='ok'?'':'bad')));
  c.append(line,el('p',s.host+'  ·  '+(s.registered?'등록됨':'등록 파일 없음')+'  ·  '+(s.pinned?'지문 저장됨':'지문 확인 필요')));
  const m=el('div',null,'metrics');
  for(const [name,v] of [['MP CPU (%)',d.mpCpuStatsUtil4Seconds],['MP 메모리 (%)',r?.memory],['SLB 세션',d.switchCapSLBSessionsCurrEnt],['CPS',d.slbStatCPSSwitch]]){
   const z=el('div');z.append(el('small',name),el('b',show(v)));m.append(z);
  }
- c.append(m,el('p','마지막 시도  '+when(r?.at)+'  ·  '+show(r?.source)),el('p','HA  '+show(r?.role)+'　/　VRRP  '+show(d.vrrpInfoHAState)+'　/　처리량(원값)  '+show(d.slbStatThroughputSwitch)));
+ c.append(m,el('p','마지막 시도  '+when(r?.at)+'  ·  '+origin),el('p','HA  '+show(r?.role)+'　/　VRRP  '+show(d.vrrpInfoHAState)+'　/　처리량(원값)  '+show(d.slbStatThroughputSwitch)));
+ if(r?.insights) c.append(el('p',r.insights.haReason));
+ if(s.diagnosis?.message)c.append(el('div',s.diagnosis.message,'warn'));
  if(r?.alarms.length)c.append(el('div',r.alarms.join('  ·  '),'warn'));
  if(s.error)c.append(el('div',s.error,'warn'));
  const modes=el('div',null,'actions');
- modes.append(el('span',s.web?'웹 조회 열림':'웹 연결 꺼짐','badge muted'),el('small',s.busy?'조회 중':(s.scheduled?'자동 60초':'자동 꺼짐')+(s.seconds?' · '+s.seconds+'초 남음':'')));
+ const phases={idle:'로그인 전',auth:'인증·권한 중단',expired:'세션 만료',failed:'수집 중단',closed:'연결 종료',tls:'지문 일치 · 로그인 전',pc:'PC 전용',busy:'조회 중',web:'웹 조회 준비'};
+ modes.append(el('span',phases[s.phase]||'웹 연결 꺼짐','badge '+(s.web?'':'muted')),el('small',s.busy?'조회 중':(s.scheduled?'자동 60초':'자동 꺼짐')+(s.seconds?' · '+s.seconds+'초 남음':'')));
  if(s.web||s.scheduled)modes.append(btn('연결 종료',async()=>{await call('stop',{host:s.host});refresh(true)},'tiny'));
  c.append(modes);
  if(s.sent)c.append(el('p','PC → 웹 응답 '+when(s.sent*1000)+' · 웹 저장 여부 별도 확인'));
@@ -100,10 +105,16 @@ async function draw(){
  if(!r){v.append(el('p','연결 및 일괄 조회에서 장비를 선택하세요.','empty'));return}
  if(tab===0){
   v.append(el('p','VIP → 가상 포트 → 그룹 → Real Server　·　후보 설정과 운영 상태를 함께 표시합니다. ENA는 정상 응답을 보장하지 않습니다.'));
-  block('서비스 멤버 '+r.links.length+'건',r.links,fields);
+  const insight=r.insights, members=r.links.filter(x=>x.real);
+  if(insight?.serviceRows?.length){
+   block('서비스별 상태',insight.serviceRows,{service:'서비스',vip:'VIP',vport:'가상 포트',group:'그룹',members:'멤버',up:'정상',failed:'실패',unknown:'미확인',enabledFailed:'ENA 중 실패',risk:'판정'});
+   if(insight.unreferencedReals?.length)v.append(el('p','그룹 운영 표에서 참조되지 않은 Real ID · '+insight.unreferencedReals.join(', '),'warn'));
+  }
+  block('서비스 멤버 '+members.length+'건',members,fields);
   block('Real Server 전체 목록',d.SlbNewCfgEnhRealServerTable?.map(x=>({...x,admin:({'2':'ENA','3':'DIS'})[x.State]||'미확인'})),{Index:'ID',Name:'이름',IpAddr:'주소',admin:'관리',State:'설정 코드'});
  }else if(tab===1){
   const labels={sysName:'호스트명',agPlatformIdentifier:'모델',agSoftwareVersion:'AlteonOS',agSwitchUpTime:'가동 시간',agFormFactor:'Form factor',haSwitchInfoState:'Switch HA',vrrpInfoHAState:'VRRP HA',mpMemStatsTotal:'MP 메모리 전체(원값)',mpMemStatsFree:'MP 여유 메모리(원값)'};
+  if(r.insights)v.append(el('p',r.insights.haReason));
   block('시스템 정보',Object.entries(labels).map(([k,n])=>({name:n,value:d[k],api:k})),{name:'항목',value:'응답',api:'API 필드'});
   block('VRRP 가상 라우터',r.vrrp,{Index:'ID',role:'역할',Priority:'우선순위',Ownership:'소유권 코드'});
   block('HA 서비스',d.HaServiceInfoTable);
@@ -136,6 +147,9 @@ async function draw(){
   }
   tools.append(btn('두 장비 비교',()=>compare()),btn('선택 장비 직전 수집과 비교',()=>compare(s.host)));v.append(tools,out);await compare();
  }else if(tab===5){
+  const evidence=s.diagnosis;
+  if(evidence)v.append(el('p','GET 성공 '+evidence.succeeded+' / '+evidence.count+'건 · 요청 소요 합계 '+evidence.elapsed+' ms'));
+  if(evidence?.message)v.append(el('div',evidence.message,'warn'));
   v.append(el('p','HTTP 401은 해당 장비의 인증을 즉시 중단합니다. 첫 요청과 이후 요청을 구분해 확인하세요. 403은 API 권한 확인이 필요합니다.'));
   block('GET 요청 순서',r.events.map((x,i)=>({...x,num:i+1})),{num:'#',http:'HTTP',result:'결과',ms:'ms',rows:'행',challenge:'인증 유형',path:'경로'});
  }else{
@@ -159,7 +173,7 @@ async function refresh(force=false){
   const state=await call('status');if(closed)return;slots=state.slots;
   if(!$('inputs').children.length)setup();
   $('cards').replaceChildren(...slots.map(card));
-  const stamp=slots.map(x=>x.last?.at+x.last?.status).join();
+  const stamp=slots.map(x=>[x.last?.at,x.last?.status,x.last?.source,x.phase].join('|')).join();
   if(force||prev!==stamp){prev=stamp;await draw()}
  }catch(e){if(!closed)msg('로컬 연결을 확인하세요. '+e.message)}
 }

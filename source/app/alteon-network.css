@@ -1,0 +1,39 @@
+.alteon-network {
+  margin: 18px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+.alteon-network h3 { padding: 14px 15px 5px; }
+.alteon-network p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text);
+  padding: 0 15px 12px;
+  word-break: keep-all;
+}
+.alteon-network .net-table { border-top: 1px solid var(--line); }
+.alteon-network summary {
+  cursor: pointer;
+  padding: 11px 15px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.alteon-network summary:hover,
+.alteon-network details[open] > summary { color: var(--blue); background: var(--tint); }
+.alteon-network summary:focus-visible,
+.alteon-network .net-scroll:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.alteon-network summary span { float: right; color: var(--text); font-weight: 500; }
+.alteon-network .net-scroll { max-height: 260px; overflow: auto; }
+.alteon-network .net-table p { padding-top: 10px; }
+.alteon-network th,
+.alteon-network td { padding: 8px 12px; }
+.alteon-network th {
+  color: var(--text);
+  background: var(--soft);
+  position: sticky;
+  top: 0;
+}
+.alteon-network .net-down { color: var(--red); font-weight: 600; }
+.alteon-network .net-up { color: var(--green); font-weight: 600; }

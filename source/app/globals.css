@@ -2311,3 +2311,8 @@ tbody tr:hover {
 .alteon-summary { margin: 12px 0; overflow-wrap: anywhere; }
 .alteon-summary summary { cursor: pointer; font-weight: 600; }
 .alteon-summary .detail-grid { margin-top: 10px; }
+.l4-device-scope {max-width:min(288px,75vw);text-overflow:ellipsis;min-height:34px}
+.app-shell .title-row:has(.l4-device-scope) {flex-wrap:wrap;min-width:0}
+.app-shell .page-heading:has(.l4-device-scope) {flex-wrap:wrap;gap:12px}
+@media(max-width:680px){.app-shell .l4-device-scope{order:3;width:100%;max-width:100%}}
+

@@ -64,6 +64,9 @@ import { blockChange } from "@/lib/guards";
 import { RelayPanel, runRelay, jsonPost, labMode } from "./relay";
 import { alteonCandidates, collectAlteon } from "@/lib/alteon";
 import { AlteonDetails } from "./alteon";
+import { AlteonPanel } from "./alteon-panel";
+import { AlteonNetwork } from "./alteon-network";
+import { scopedLive, roleLabel } from "@/lib/alteon";
 import { Overview, Mark, Logo, vendorLabel } from "./overview";
 import { canOperate } from "@/lib/policy";
 import type {
@@ -559,9 +562,13 @@ export default function Console() {
   const globalInput = useRef<HTMLInputElement>(null);
   const real = all?.devices.filter((d) => d.source !== "demo") || [];
   const isLive = scope ? scope === "live" : real.length > 0;
+  const [viewTarget, setViewTarget] = useState("");
+  const canFocus = isLive && ["dashboard","devices","services","map","events","config","report","software","migration","audit"].includes(page);
+  const focus = canFocus ? viewTarget : "";
+  const chosen = scopedLive(real, focus);
   const subset =
     all?.devices.filter((d) =>
-      isLive ? d.source !== "demo" : d.source === "demo",
+      isLive ? chosen.includes(d) : d.source === "demo",
     ) || [];
   const serviceSet =
     all?.services.filter((s) => subset.some((d) => d.id === s.deviceId)) || [];
@@ -570,6 +577,7 @@ export default function Console() {
     ? {
         ...all,
         devices: subset,
+        audits: page === "audit" && focus ? all.audits.filter(a => subset.some(d => d.id === a.deviceId)) : all.audits,
         services: serviceSet,
         members: all.members.filter((m) => serviceIds.has(m.serviceId)),
       }
@@ -642,6 +650,8 @@ export default function Console() {
     setModal(null);
   };
   const preview = (value: string) => {
+    setViewTarget("");
+    setLabOnly(true);
     demoRef.current = value;
     setMinutes(0);
     setDemo(value);
@@ -699,8 +709,9 @@ export default function Console() {
       throw e;
     }
   });
-  const paired = real.filter((d) => d.paired);
-  const useLab = labOnly && paired.some((d) => d.vendor === "Alteon");
+  const paired = chosen.filter((d) => d.paired);
+  // Losing the last paired Alteon must never widen a timer to other vendors.
+  const useLab = labOnly || !!focus;
   const collectAll = async (automatic = false) => {
     if (busy || loading || modal || all?.account.role !== "owner" || !isLive)
       return;
@@ -764,6 +775,8 @@ export default function Console() {
   }, [intervalMinutes, isLive, page, demo]);
 
   const sourceSwitch = (live: boolean) => {
+    setViewTarget("");
+    setLabOnly(true);
     setMinutes(0);
     setScope(live ? "live" : "demo");
     setSearch("");
@@ -879,7 +892,7 @@ export default function Console() {
       (vendor === "전체 벤더" || d.vendor === vendor) &&
       (status === "전체 상태" || d.status === status) &&
       (zone === "전체 위치" || d.zone === zone) &&
-      `${d.name} ${d.mgmtIp} ${vendorLabel(d.vendor)} ${d.organization}`
+      `${d.name} ${d.alteon?.hostname || ""} ${d.mgmtIp} ${vendorLabel(d.vendor)} ${d.organization}`
         .toLowerCase()
         .includes(q),
   );
@@ -975,9 +988,9 @@ export default function Console() {
               </td>
               <td>
                 <span
-                  className={"ha " + (d.haRole === "Active" ? "active" : "")}
+                  className={"ha " + (roleLabel(d) === "Active" ? "active" : "")}
                 >
-                  {d.haRole}
+                  {roleLabel(d)}
                 </span>
               </td>
               <td>{d.zone}</td>
@@ -1121,7 +1134,7 @@ export default function Console() {
     "events",
     "report",
   ].includes(page);
-  const watch = useWatch(state, isLive);
+  const watch = useWatch(state, isLive, !!focus);
   const [mapService, setMapService] = useState("");
   const goMap = (s: Service) => {
     setMapService(s.id);
@@ -1295,6 +1308,19 @@ export default function Console() {
           <div className="page-heading">
             <div className="title-row">
               <h1>{titles[page]}</h1>
+              {canFocus && (viewTarget || real.some(d => d.vendor === "Alteon")) && (
+                <select className="source-select live l4-device-scope" aria-label="조회 장비 범위"
+                  value={viewTarget} disabled={busy || loading} onChange={e => {
+                    setViewTarget(e.target.value); setMinutes(0); setLabOnly(true);
+                    setSearch("");setVendor("전체 벤더");setZone("전체 위치");setStatus("전체 상태");setMapService("");
+                  }}>
+                  <option value="">전체 실장비</option>
+                  <option value="alteon">Alteon 전체</option>
+                  {real.filter(d => d.vendor==="Alteon").map(d=>
+                    <option key={d.id} value={"device/"+d.id}>{d.alteon?.hostname || d.name} · {d.mgmtIp}</option>)}
+                  {viewTarget.startsWith("device/") && !chosen.length && <option value={viewTarget}>대상 없음</option>}
+                </select>
+              )}
               {state &&
                 (monitor ||
                   page === "config" ||
@@ -1427,11 +1453,11 @@ export default function Console() {
                       </p>
                     </div>
                     <div className="connbuttons">
-                      {paired.some((d) => d.vendor === "Alteon") && (
+                      {!focus && (
                         <select aria-label="수집 범위" disabled={busy}
                           value={useLab ? "lab" : "all"}
                           onChange={(e) => { setMinutes(0); setLabOnly(e.target.value === "lab"); }}>
-                          <option value="lab">Alteon · Lab 2.3 RO</option>
+                          <option value="lab">Alteon · 읽기 전용</option>
                           <option value="all">전체 벤더 · 기존 중계</option>
                         </select>
                       )}
@@ -1448,7 +1474,7 @@ export default function Console() {
                       </select>
                       <button
                         className="btn primary"
-                        disabled={busy || loading}
+                        disabled={busy || loading || (useLab && !alteonCandidates(paired).length)}
                         onClick={() => collectAll()}
                       >
                         <RefreshCw size={16} className={busy ? "spin" : ""} />
@@ -1457,6 +1483,12 @@ export default function Console() {
                     </div>
                   </section>
                 )}
+              {isLive && ["dashboard","devices","services","report","config"].includes(page) && (
+                <AlteonPanel key={page+focus+state.account.id} state={state} page={page}
+                  openDevice={item => setModal({type:"device",item})}
+                  openService={item => setModal({type:"service",item})}
+                  goMap={goMap} connect={()=>navigate("integrations")} />
+              )}
               {page === "dashboard" && (
                 <Overview
                   key={isLive ? "live" : "demo"}
@@ -1497,6 +1529,7 @@ export default function Console() {
                   busy={busy || loading}
                   refresh={load}
                   collect={collectAll}
+                  collectLabel={useLab ? "Alteon 수집" : "전체 수집"}
                   connect={() => navigate("integrations")}
                 />
               )}
@@ -1513,7 +1546,7 @@ export default function Console() {
                 page === "config" ||
                 page === "report") && (
                 <Operations
-                  key={page + state.account.id + String(isLive)}
+                  key={page + state.account.id + String(isLive) + focus}
                   page={page}
                   state={state}
                   live={isLive}
@@ -2354,7 +2387,7 @@ export default function Console() {
                       ["관리 주소", d.mgmtIp],
                       ["설치 위치", d.zone],
                       ["고객사 / 조직", d.organization],
-                      ["HA 역할", d.haRole],
+                      ["HA 역할", roleLabel(d)],
                       [d.alteon ? "MP CPU (4초)" : "CPU", d.cpu === null ? "—" : `${d.cpu}%`],
                       [
                         d.source === "demo" ? "세션" : "수집한 VIP 연결 합계",
@@ -2383,7 +2416,10 @@ export default function Console() {
                       </div>
                     ))}
                   </div>{" "}
-                  {d.alteon && !d.restricted && <AlteonDetails facts={d.alteon} />}
+                  {d.alteon && !d.restricted && <>
+                    <AlteonDetails facts={d.alteon} />
+                    <AlteonNetwork facts={d.alteon} />
+                  </>}
                   {d.source !== "demo" && (
                     <div className="detail-actions">
                       {d.error && <p className="warn-text">{d.error}</p>}

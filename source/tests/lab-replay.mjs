@@ -61,6 +61,11 @@ print(json.dumps(results))
     assert.ok(actual.alteon.memory===sample.snapshot.alteon.memory);
     assert.ok(actual.alteon.sessions===sample.snapshot.alteon.sessions);
     assert.equal(actual.alteon.vrrp.length,sample.snapshot.alteon.vrrp.length);
+    if(sample.snapshot.alteon.network) {
+      assert.deepEqual(actual.alteon.network,sample.snapshot.alteon.network);
+      for (const c of actual.alteon.network.certificates?.rows ?? [])
+        assert.ok(Object.keys(c).every(k=>k==="type"||k==="expires"));
+    }
     const services=state.services.filter(s=>s.deviceId===deviceId);
     const members=state.members.filter(m=>m.id.startsWith(deviceId+"/"));
     assert.equal(services.length,sample.snapshot.services.length);

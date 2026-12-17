@@ -34,6 +34,7 @@ import {
   type Rules,
 } from "@/lib/operations";
 import { Mark, vendorLabel } from "./overview";
+import { roleLabel } from "@/lib/alteon";
 
 type OpsPage = "map" | "events" | "config" | "report";
 type Props = {
@@ -192,7 +193,7 @@ function readPrefs(key: string): Preferences {
   } catch {}
   return { rules: defaults, ack: {} };
 }
-export function useWatch(state: State | null, live: boolean) {
+export function useWatch(state: State | null, live: boolean, filtered=false) {
   const key =
     "l4-watch-1/" + (state?.account.id ?? "") + "/" + (live ? "live" : "demo");
   const [prefs, setPrefs] = useState<{ key: string; value: Preferences }>();
@@ -223,7 +224,7 @@ export function useWatch(state: State | null, live: boolean) {
     if (!state || prefs?.key !== key) return;
     const current = new Set(rows.map((r) => r.id));
     const ack = Object.entries(active.ack).filter(
-      ([id, t]) => current.has(id) && Date.now() - t < 86400000,
+      ([id, t]) => (filtered || current.has(id)) && Date.now() - t < 86400000,
     );
     if (ack.length !== Object.keys(active.ack).length)
       write({ ...active, ack: Object.fromEntries(ack) });
@@ -347,14 +348,14 @@ function MapView({ state, selected, openService, openDevice }: Props) {
               <span>
                 <b>{d.name}</b>
                 <small>
-                  {d.zone} · {d.haRole}
+                  {d.zone} · {roleLabel(d)}
                 </small>
               </span>
               <ChevronRight size={15} />
             </button>
             <button className="btn primary" onClick={() => openService(s)}>
               <SlidersHorizontal size={16} />
-              서버 상세 · ENA/DIS
+              {d.vendor === "Alteon" && d.source !== "demo" && !d.writable ? "서버 상세 · 조회 전용" : "서버 상세 · ENA/DIS"}
             </button>
           </div>
           {(d.status === "offline" || d.stale) && (
@@ -427,6 +428,12 @@ function MapView({ state, selected, openService, openDevice }: Props) {
               ["세션 유지", s.persistence],
               ["SNAT", s.snat],
               ["그룹 참조", s.group ? samePool.length + "개" : "—"],
+              ...(d.vendor === "Alteon" && d.source === "live" && target ? [
+                ["Real 관리",target.realAdmin || "미확인"],
+                ["그룹 관리",target.enabled===1?"ENA":target.enabled===0?"DIS":"미확인"],
+                ["Health Check 설정",target.check || "미확인"],
+                ["운영 검사",target.runtimeCheck || "미확인"],
+              ] : []),
             ].map(([key, value]) => (
               <div key={key}>
                 <small>{key}</small>
