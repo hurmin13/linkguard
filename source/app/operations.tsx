@@ -35,6 +35,7 @@ import {
 } from "@/lib/operations";
 import { Mark, vendorLabel } from "./overview";
 import { roleLabel } from "@/lib/alteon";
+import { PathDiagnosis } from "./path-diagnosis";
 
 type OpsPage = "map" | "events" | "config" | "report";
 type Props = {
@@ -151,6 +152,7 @@ function useSelection(state: State) {
   return {
     id,
     q,
+    clearSearch: () => setQ(""),
     filters: (
       <div className="op-tools">
         {searchBox(q, setQ, "서비스, VIP, 서버 IP 검색")}
@@ -264,14 +266,14 @@ export function useWatch(state: State | null, live: boolean, filtered=false) {
 
 function MapView({ state, selected, openService, openDevice }: Props) {
   const [chosen, setChosen] = useState(selected);
-  const { id, q, filters } = useSelection(state);
+  const { id, q, filters, clearSearch } = useSelection(state);
   const list = entries(state, q, id);
   const item = list.find((x) => x.s.id === chosen) ?? list[0];
   const [focus, setFocus] = useState("");
   const ref = useRef<HTMLDivElement>(null);
-  const choose = (s: Service) => {
+  const choose = (s: Service, memberId = "") => {
     setChosen(s.id);
-    setFocus("");
+    setFocus(memberId);
     if (window.innerWidth < 800)
       ref.current?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
@@ -297,6 +299,8 @@ function MapView({ state, selected, openService, openDevice }: Props) {
       </div>
     );
   const { s, d, ms } = item;
+  const detailed = d.source === "live" && d.vendor === "Alteon" &&
+    !!d.alteon?.network?.interfaces && !d.restricted && !state.preview;
   const target = ms.find((m) => m.id === focus) ?? ms[0];
   const peerIds = new Set(
     state.members
@@ -304,7 +308,7 @@ function MapView({ state, selected, openService, openDevice }: Props) {
       .map((m) => m.serviceId),
   );
   const peers = state.services.filter(
-    (x) => peerIds.has(x.id) && x.id !== s.id,
+    (x) => peerIds.has(x.id) && x.id !== s.id && (!detailed || x.deviceId !== d.id),
   );
   const samePool = s.group
     ? state.services.filter(
@@ -441,11 +445,13 @@ function MapView({ state, selected, openService, openDevice }: Props) {
               </div>
             ))}
           </div>
-          {target && (
+          {detailed && <PathDiagnosis state={state} device={d} service={s} target={target}
+            selectService={(next,memberId)=>{clearSearch();choose(next,memberId);}} />}
+          {target && (!detailed || peers.length>0) && (
             <div className="op-related">
               <h3>
                 <GitFork size={17} />
-                같은 IP를 쓰는 다른 서비스{" "}
+                {detailed ? "다른 장비에서 같은 IP를 쓰는 서비스" : "같은 IP를 쓰는 다른 서비스"}{" "}
                 <span className="count-pill">{peers.length}</span>
               </h3>
               <p>

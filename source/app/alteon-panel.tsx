@@ -58,12 +58,17 @@ function Paged<T>({ items, render }: {items: T[]; render: (visible: T[]) => Reac
   </>;
 }
 
-function Summary({rows, devices, openDevice}: {rows: Row[]; devices: boolean; openDevice: Actions["openDevice"]}) {
+function Summary({rows, devices, openDevice, goMap}: {rows: Row[]; devices: boolean; openDevice: Actions["openDevice"]; goMap: Actions["goMap"]}) {
   return <Paged items={rows} render={visible => visible.map(row => {
     const d = row.device, f = d.alteon;
+    const first = row.services.find(item=>item.enabledFailed>0) || row.services[0];
     const down = !!(f?.ports?.down || f?.interfaces?.down);
     return <div key={d.id} className="al-line">
-      <DeviceName row={row} open={openDevice} />
+      <div>
+        <DeviceName row={row} open={openDevice} />
+        {f?.network?.interfaces && first && <button type="button" className="al-jump al-path-link"
+          onClick={()=>goMap(first.service)}><Network size={14}/>서비스 경로 진단</button>}
+      </div>
       {devices ? <>
         <div><strong>{f?.hostname || "호스트명 미확인"}</strong><small>{d.mgmtIp} · {f?.model || d.model || "—"}</small></div>
         <div><strong>HA {role(d)}</strong><small>{row.haReason}</small></div>
@@ -224,6 +229,6 @@ export function AlteonPanel(props: Props) {
     : page==="services" ? <Diagnosis rows={rows} openService={openService} goMap={goMap} />
     : page==="config" ? <Compare rows={rows} open={openService} />
     : page==="report" ? <Report rows={rows} open={openDevice} />
-    : <Summary rows={rows} devices={page==="devices"} openDevice={openDevice} />}
+    : <Summary rows={rows} devices={page==="devices"} openDevice={openDevice} goMap={goMap} />}
   </section>;
 }

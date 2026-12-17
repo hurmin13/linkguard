@@ -55,6 +55,7 @@
   font-weight: 620;
   overflow-wrap: anywhere;
 }
+.al-panel .al-path-link {display:inline-flex;align-items:center;gap:6px;margin-top:7px;font-size:13px;padding:3px 0}
 .al-panel .al-jump:hover,
 .al-panel .al-policy:hover strong,
 .al-panel .al-pager button:enabled:hover {
