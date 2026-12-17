@@ -205,7 +205,7 @@ export function f5Readback(before: Snapshot, after: Snapshot, job: Job): boolean
     if (!next || !sameMember(m, next)) return false;
     if (changed.has(m.id)) {
       if (m.enabled !== job.expected || next.enabled !== job.enabled ||
-          next.f5Session !== (job.enabled ? "user-enabled" : "user-disabled")) return false;
+          session(next.f5Session) !== job.enabled) return false;
     } else if (m.enabled !== next.enabled || m.f5Session !== next.f5Session) return false;
   }
   return true;

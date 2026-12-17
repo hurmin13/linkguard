@@ -38,6 +38,7 @@ class Synthetic:
         self.backup = 'up'
         self.patch_status = 200
         self.patch_reply = None
+        self.normalized = False
         self.apply = True
         self.failed_get = None
         self.post_auth_error = False
@@ -69,6 +70,8 @@ class Synthetic:
             session = self.patches[-1][1]['session']
             if self.apply and status in (200, 204):
                 self.session = session
+                if self.normalized and session == 'user-enabled':
+                    self.session = session = 'monitor-enabled'
             obj = self.patch_reply if self.patch_reply is not None else dict(fullPath=MEMBER, session=session)
         elif path == self.failed_get or (self.patches and self.post_auth_error):
             status, obj = 401, {}
@@ -365,6 +368,86 @@ class ApprovalTests(unittest.TestCase):
         self.device.health = 'unknown'
         self.device.patch_status = 204
         self.success('user-enabled')
+
+    def test_normalized_ena_preserves_device_report(self):
+        self.device.session = 'user-disabled'
+        self.device.health = 'down'
+        self.device.normalized = True
+        result = self.execute(self.arm())
+        self.assertTrue(result['ok'])
+        self.assertEqual(self.dialog.call_args.args[2], 'ENA')
+        self.assertEqual(self.device.patches, [(PATH, {'session':'user-enabled'})])
+        changed = [m for m in result['snapshot']['members'] if m['f5Path']==MEMBER]
+        self.assertEqual([(m['f5Session'],m['enabled'],m['health']) for m in changed],
+                         [('monitor-enabled',1,'down')]*2)
+        self.closed()
+
+    def test_refuse_wrong_path_in_normalized_response(self):
+        self.device.session = 'user-disabled'
+        self.device.patch_reply = dict(session='monitor-enabled',fullPath='/Common/other:8080')
+        self.unconfirmed(self.arm())
+
+    def test_refuse_dis_reply_that_still_reports_ena(self):
+        self.device.patch_reply = dict(session='monitor-enabled',fullPath=MEMBER)
+        self.unconfirmed(self.arm())
+        self.assertEqual(self.dialog.call_args.args[2], 'DIS')
+
+    def test_normalized_response_cannot_replace_readback(self):
+        self.device.session = 'user-disabled'
+        self.device.patch_reply = dict(session='monitor-enabled',fullPath=MEMBER)
+        self.device.apply = False
+        self.unconfirmed(self.arm())
+        self.assertEqual(self.device.calls[-1][0], 'GET')
+
+
+class ManualApproval(unittest.TestCase):
+    def test_confirm_rejects_wrong_command_or_missing_explicit_success(self):
+        with patch.object(approved.subprocess, 'run') as runner:
+            for action, timeout in [('DIS',4),('ENA',46),('unknown',10)]:
+                self.assertFalse(approved.confirm('test', timeout, action))
+            runner.assert_not_called()
+            for code, output in [(1,'APPROVED'),(0,'REJECTED'),(0,''),(0,'APPROVED NO')]:
+                runner.return_value=SimpleNamespace(returncode=code,stdout=output)
+                self.assertFalse(approved.confirm('test',45,'ENA'))
+            runner.return_value=SimpleNamespace(returncode=0,stdout='APPROVED\n')
+            self.assertTrue(approved.confirm('test',45,'ENA'))
+            self.assertEqual(runner.call_args.args[0][-2:],['44','ENA'])
+            runner.side_effect=approved.subprocess.TimeoutExpired('test',45)
+            self.assertFalse(approved.confirm('test',45,'DIS'))
+
+    def test_dialog_source_compiles(self):
+        compile(approved._DIALOG,'confirmation','exec')
+
+    def test_only_manual_consent_before_expiry_can_succeed(self):
+        import sys
+        import io
+        for mode in ('idle','early','cancel','expired','confirm'):
+            with self.subTest(mode=mode):
+                gui=Mock()
+                window=gui.Tk.return_value
+                window.winfo_screenwidth.return_value=1280
+                window.winfo_screenheight.return_value=800
+                window.winfo_reqwidth.return_value=600
+                window.winfo_reqheight.return_value=400
+                now=[0.0]
+                def events():
+                    cancel,yes=[call.kwargs['command'] for call in gui.Button.call_args_list]
+                    self.assertEqual(gui.Button.call_args_list[1].kwargs['state'],'disabled')
+                    window.attributes.assert_called_once_with('-topmost',True)
+                    if mode=='idle':return
+                    if mode=='early':return yes()
+                    now[0]=1.0
+                    next(c.args[1] for c in window.after.call_args_list if c.args[0]==1000)()
+                    if mode=='cancel':return cancel()
+                    if mode=='expired':now[0]=45.0
+                    yes()
+                window.mainloop.side_effect=events
+                output=io.StringIO()
+                with patch.dict(sys.modules,{'tkinter':gui}), patch.object(sys,'argv',['-c','44','DIS']), \
+                        patch.object(sys,'stdin',io.StringIO('test')),patch.object(sys,'stdout',output), \
+                        patch.object(time,'monotonic',side_effect=lambda:now[0]):
+                    exec(approved._DIALOG, {})
+                self.assertEqual(output.getvalue().strip(),'APPROVED' if mode=='confirm' else 'REJECTED')
 
 
 if __name__ == '__main__':

@@ -1,7 +1,7 @@
 import type { Device } from "./types";
 
 export const F5_BATCH_LIMIT = 4;
-export const F5_BUILD = "2.6.0";
+export const F5_BUILD = "2.6.1";
 type LabState = {
   lab?: string;
   build?: string;
@@ -44,7 +44,7 @@ const phases = new Map([
 function labBlock(d: Device, state: LabState) {
   if (state?.writable === true)
     return "1회 승인 대기 상태입니다. 실장비 연결에서 이 장비의 ‘지금 수집’을 사용하세요.";
-  if (state?.ok === false || state?.lab !== "F5-RO" || ![F5_BUILD,"2.5.0"].includes(state.build ?? ""))
+  if (state?.ok === false || state?.lab !== "F5-RO" || ![F5_BUILD,"2.6.0","2.5.0"].includes(state.build ?? ""))
     return "관리 PC에서 F5 조회 전용 도우미 " + F5_BUILD + "을 실행하세요.";
   if (state.host !== d.mgmtIp || state.port !== 443 || state.port !== d.port)
     return "PC 연결 파일의 주소 또는 포트가 웹 등록 정보와 일치하지 않습니다.";

@@ -238,8 +238,8 @@ function F5BatchPanel({
           <button className="btn" disabled={busy} onClick={open}>
             <Plus size={15} />장비 등록
           </button>
-          <a className="btn" href="/L4-Unify-F5-2.6.0.zip" download>
-            <Download size={15} />F5 도우미 2.6 받기
+          <a className="btn" href="/L4-Unify-F5-2.6.1.zip" download>
+            <Download size={15} />F5 도우미 2.6.1 받기
           </a>
         </div>
       </div>

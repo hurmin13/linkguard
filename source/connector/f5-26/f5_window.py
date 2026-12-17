@@ -33,7 +33,7 @@ def _stop(slot):
 
 def run(manager):
     root = tk.Tk()
-    root.title('L4 Unify 2.6.0 | F5 BIG-IP '+('1회 승인 선택' if manager.approvals else '읽기 전용'))
+    root.title('L4 Unify 2.6.1 | F5 BIG-IP '+('1회 승인 선택' if manager.approvals else '읽기 전용'))
     root.option_add('*Font', '{Malgun Gothic} 10')
     bold = ('Malgun Gothic', 10, 'bold')
     teal, muted, alert = '#006454', '#445670', '#9A361E'

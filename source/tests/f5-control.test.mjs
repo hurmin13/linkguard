@@ -188,7 +188,7 @@ test("readback rejects collateral changes, partial readback, HA drift or altered
     edit(t);
     assert.equal(f5Readback(t.before, t.after, t.job), false, String(edit));
   }
-  for (const [session, health] of [["monitor-enabled", "up"], ["user-enabled", "unknown"]]) {
+  for (const [session, health] of [["user-disabled", "up"], ["user-enabled", "unknown"]]) {
     const {before, after, job} = transition(1, "up");
     for (const i of [0, 2]) setSession(after.members[i], session, health);
     assert.equal(f5Readback(before, after, job), false);
@@ -200,4 +200,18 @@ test("reason is a single printable line, 2–300 characters", () => {
     assert.equal(validF5Reason(reason), false);
   assert.equal(validF5Reason("점검"), true);
   assert.equal(validF5Reason("작".repeat(300)), true);
+});
+
+test("ENA can return monitor-enabled with unchanged DOWN health, on the selected Pool only", () => {
+  for (const health of ["up","down"]) {
+    const {before, after, job} = transition(1, health);
+    for (const i of [0,2]) setSession(after.members[i], "monitor-enabled", health);
+    assert.equal(f5Readback(before, after, job), true);
+    assert.equal(after.members[0].f5Session, "monitor-enabled");
+    after.members[4].f5Session = "user-enabled";
+    assert.equal(f5Readback(before, after, job), false);
+    after.members[4].f5Session = "monitor-enabled";
+    after.members[2].f5Session = "user-disabled";
+    assert.equal(f5Readback(before, after, job), false);
+  }
 });

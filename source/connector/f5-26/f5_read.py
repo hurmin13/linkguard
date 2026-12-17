@@ -1,4 +1,4 @@
-"""L4 Unify 2.5.0. BIG-IP iControl REST GET only, explicit tenant scope."""
+"""L4 Unify 2.6.1. BIG-IP iControl REST GET only, explicit tenant scope."""
 import base64
 import hmac
 import http.client
@@ -21,7 +21,7 @@ from vendors import F5, Problem, optional, f5path, split_port
 HOSTS=('192.0.2.40','192.0.2.41','192.0.2.43','192.0.2.44')
 HOME=Path(os.environ.get('LOCALAPPDATA') or Path.home())/'L4-Unify'/'F5RO25'
 ROOT=Path(os.environ.get('L4_F5_REGISTRY') or HOME/'links')
-VERSION='2.6.0'
+VERSION='2.6.1'
 NAMES='/mgmt/tm/sys/global-settings?$select=hostname'
 VOLUME='/mgmt/tm/sys/software/volume'
 VS='/mgmt/tm/ltm/virtual'

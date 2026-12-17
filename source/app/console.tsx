@@ -676,6 +676,7 @@ export default function Console() {
       setState(body);
       setError("");
       setAuthError(false);
+      return body;
     } catch (e) {
       if (current === requestVersion.current) {
         setError(e instanceof Error ? e.message : "데이터 조회 실패");
@@ -721,18 +722,35 @@ export default function Console() {
     setBusy(true);
     setIssue(false);
     setToast("");
+    const f5Target = modal?.type === "f5Control" ? modal.item as Member : null;
+    let completed = "";
     try {
       const message = await fn();
       setModal(null);
       done?.();
-      setToast(message);
+      if (f5Target) {
+        completed = message;
+        setToast("장비 응답을 받았습니다. 웹 저장본의 멤버 상태를 확인하고 있습니다.");
+      } else setToast(message);
     } catch (e) {
       setIssue(true);
       setToast(e instanceof Error ? e.message : "요청을 완료하지 못했습니다.");
       if (modal?.type === "member" && (modal.item as Member).id.includes("/"))
         setModal(null);
     } finally {
-      await load();
+      const refreshed = await load();
+      if (completed && f5Target) {
+        const updated = refreshed?.members.find(m => m.id === f5Target.id);
+        const dev = refreshed?.devices.find(d => d.id === f5Target.id.split("/")[0]);
+        if (dev?.vendor === "F5" && !dev.error && !dev.stale && updated &&
+            updated.revision > f5Target.revision && updated.f5Path === f5Target.f5Path &&
+            updated.serviceId === f5Target.serviceId && updated.enabled === 1 - f5Target.enabled) {
+          setToast(completed);
+        } else {
+          setIssue(true);
+          setToast("장비 응답 후 웹 저장본 확인이 지연됩니다. 재전송하지 말고 저장된 데이터를 새로고침하세요.");
+        }
+      }
       setBusy(false);
     }
   };
@@ -1601,7 +1619,7 @@ export default function Console() {
                   key={state.account.id + String(isLive)}
                   live={isLive}
                   busy={busy || loading}
-                  refresh={load}
+                  refresh={async () => { await load(); }}
                   collect={collectAll}
                   collectLabel={tenantFocus ? "BIG-IP 선택 조회" : useLab ? "Alteon 수집" : "전체 수집"}
                   connect={() => navigate("integrations")}

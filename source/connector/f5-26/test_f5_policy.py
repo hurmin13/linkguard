@@ -82,7 +82,7 @@ class F5Policy(unittest.TestCase):
         with self.assertRaises(p.Refused):
             p.plan(snap, j)
 
-    def test_monitor_enabled_dis_and_strict_enable_readback(self):
+    def test_monitor_enabled_dis_and_normalized_enable_readback(self):
         snap, j = fixture()
         for i in (0, 2):
             snap['members'][i]['f5Session'] = 'monitor-enabled'
@@ -92,6 +92,8 @@ class F5Policy(unittest.TestCase):
         after = readback(snap, j)
         for i in (0, 2):
             after['members'][i]['f5Session'] = 'monitor-enabled'
+        self.assertTrue(p.verify(snap, after, j))
+        after['members'][2]['f5Session'] = 'user-disabled'
         self.assertFalse(p.verify(snap, after, j))
 
     def test_safe_partition_and_ipv6(self):
@@ -220,6 +222,31 @@ class F5Policy(unittest.TestCase):
             if m['f5Path'] == j['fullPath'] and m['serviceId'] in j['affected']:
                 m.update(f5State='down', health='down')
         self.assertNotEqual(original, p.plan(snap, j)['fingerprint'])
+
+    def test_target_ena_normalization_only(self):
+        snap, j = fixture(enable=1, state='down')
+        after = readback(snap, j)
+        for index in (0,2):
+            after['members'][index]['f5Session']='monitor-enabled'
+        raw = deepcopy(after)
+        self.assertTrue(p.verify(snap,after,j))
+        self.assertEqual(after,raw)
+        for indices in ((1,3),(4,),(5,)):
+            drift = deepcopy(after)
+            for i in indices:
+                drift['members'][i]['f5Session']='monitor-enabled'
+            self.assertFalse(p.verify(snap,drift,j))
+
+    def test_dis_still_requires_disabled_and_healthy_backup(self):
+        snap, j = fixture(state='down')
+        after = readback(snap,j)
+        for index in (0,2):
+            after['members'][index].update(f5Session='monitor-enabled',enabled=1)
+        self.assertFalse(p.verify(snap,after,j))
+        for index in (1,3):
+            snap['members'][index].update(f5State='down',health='down')
+        with self.assertRaises(p.Refused):
+            p.plan(snap,j)
 
 
 if __name__ == '__main__':

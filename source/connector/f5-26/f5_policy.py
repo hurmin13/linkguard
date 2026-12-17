@@ -22,6 +22,12 @@ _TARGET = ('user-disabled', 'user-enabled')
 _INVALID = (KeyError, TypeError, ValueError, AttributeError, OverflowError)
 
 
+def matches_target_session(value, enabled):
+    """Compare the changed member only. The wire and saved values stay intact."""
+    return (type(enabled) is int and enabled in (0, 1) and type(value) is str and
+            _ADMIN.get(value) == enabled)
+
+
 def _check(condition, message=_BAD):
     if not condition:
         raise Refused(message)
@@ -134,7 +140,7 @@ def _state(m, target, after, job, was_unknown):
     ), _STATE)
     if target:
         if after:
-            _check(session == _TARGET[job['enabled']], _STATE)
+            _check(matches_target_session(session, job['enabled']), _STATE)
         else:
             _check(m['enabled'] == job['expected'], _STATE)
 
@@ -170,8 +176,13 @@ def _inspect(snapshot, job, after=False, was_unknown=False):
         targeted = services[sid]['group'] == job['pool'] and full == job['fullPath']
         # Predict the only administrative delta. Never request a health/state change.
         enabled, session = m['enabled'], m['f5Session']
-        if targeted and not after:
-            enabled, session = job['enabled'], _TARGET[job['enabled']]
+        if targeted:
+            if not after:
+                enabled, session = job['enabled'], _TARGET[job['enabled']]
+            elif matches_target_session(session, job['enabled']):
+                # Only the comparison tuple uses the requested representation.
+                # Other Pool members and raw post-change telemetry remain exact.
+                session = _TARGET[job['enabled']]
         administrative.append((mid, sid, full, m['name'], m['ip'], m['port'], enabled, session,
                                m['f5Ephemeral'], m['blocked']))
         if services[sid]['group'] == job['pool']:

@@ -2,7 +2,7 @@
 setlocal
 chcp 65001 >nul
 cd /d "%~dp0"
-title L4 Unify - Dynamic Lab 2.6.0 - F5 BIG-IP - Member approval
+title L4 Unify - Dynamic Lab 2.6.1 - F5 BIG-IP - Member approval
 where py >nul 2>nul
 if errorlevel 1 (
   python -I -B -X utf8 "%~dp0f5_read.py" --approved-member

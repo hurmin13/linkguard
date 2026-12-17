@@ -13,20 +13,65 @@ KIND='f5-member-v1'
 MARK='pool-member-v1'
 _DIALOG="""
 import tkinter as tk
-from tkinter import messagebox
-import sys
+import sys,time
+prompt=sys.stdin.read()
+seconds=int(sys.argv[1])
+action=sys.argv[2]
+if action not in ('ENA','DIS') or not 1 <= seconds <= 44:raise SystemExit(2)
 root=tk.Tk()
-root.withdraw()
-ok=messagebox.askyesno('L4 Unify · 실장비 Pool 멤버 변경 승인',sys.stdin.read(),parent=root,icon='warning',default='no')
-root.destroy()
-if ok:print('APPROVED')
+root.title('L4 Unify 2.6.1 | '+action+' 실장비 최종 확인')
+root.configure(background='#f5f8fc')
+root.attributes('-topmost',True)
+end=time.monotonic()+seconds
+approved=False
+ready=False
+def reject(*_):
+    root.destroy()
+def arm():
+    global ready
+    if time.monotonic()>=end:return reject()
+    yes.configure(state='normal')
+    ready=True
+def consent():
+    global approved
+    approved=ready and time.monotonic()<end
+    root.destroy()
+root.protocol('WM_DELETE_WINDOW',reject)
+root.bind('<Escape>',reject)
+root.bind('<Return>',reject)
+color='#a62433' if action=='DIS' else '#116148'
+tk.Label(root,text='실장비 '+action+' 1회 승인',bg=color,fg='white',pady=12,font=('Malgun Gothic',15,'bold')).pack(fill='x')
+tk.Label(root,text=prompt,justify='left',anchor='w',bg='#f5f8fc',fg='#17233b',wraplength=680,font=('Malgun Gothic',11)).pack(padx=22,pady=18,fill='x')
+note=tk.Label(root,bg='#f5f8fc',fg=color,font=('Malgun Gothic',11,'bold'))
+note.pack(fill='x')
+bar=tk.Frame(root,bg='#f5f8fc')
+bar.pack(fill='x',padx=22,pady=18)
+no=tk.Button(bar,text='아니요 · 취소',command=reject,padx=12,pady=8,font=('Malgun Gothic',11))
+no.pack(side='left')
+yes=tk.Button(bar,text='예 · '+action+' 1회 승인',command=consent,fg='white',bg=color,padx=12,pady=8,font=('Malgun Gothic',11,'bold'),state='disabled')
+yes.pack(side='right')
+def tick():
+    left=end-time.monotonic()
+    if left<=0:return reject()
+    note.configure(text=str(int(left+0.999))+'초 후 자동 취소 · 대상과 방향을 확인하세요')
+    root.after(200,tick)
+tick()
+root.update_idletasks()
+root.geometry('+%d+%d'%(max(0,(root.winfo_screenwidth()-root.winfo_reqwidth())//2),max(0,(root.winfo_screenheight()-root.winfo_reqheight())//2)))
+root.lift()
+no.focus_set()
+root.after(1000,arm)
+root.bell()
+root.mainloop()
+print('APPROVED' if approved else 'REJECTED',flush=True)
 """
 
 
-def confirm(prompt,seconds):
-    if seconds<5:return False
+def confirm(prompt,seconds,action):
+    if action not in ('ENA','DIS') or type(seconds) is not int or not 5<=seconds<=45:
+        return False
     try:
-        p=subprocess.run([sys.executable,'-I','-B','-X','utf8','-c',_DIALOG],
+        p=subprocess.run([sys.executable,'-I','-B','-X','utf8','-c',_DIALOG,str(seconds-1),action],
             input=prompt,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
             encoding='utf8',timeout=seconds,check=False,
             creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
@@ -129,7 +174,8 @@ class MemberRelay:
             '요청자 '+j['actor'],'사유 '+j['reason'],
             '일반 DIS 후 기존 연결과 지속성 세션은 계속될 수 있습니다.',
             '선택한 Pool 멤버만 1회 변경합니다. 승인하시겠습니까?'])
-        if not confirm(prompt,min(45,int(until-time.monotonic())-10)):
+        action='ENA' if j['enabled'] else 'DIS'
+        if not confirm(prompt,min(45,int(until-time.monotonic())-10),action):
             raise policy.Refused('PC 승인 취소 또는 시간 만료 · 전송 없음')
         before=refresh()
         check()
@@ -153,7 +199,7 @@ class MemberRelay:
                 if (not isinstance(reply,dict) or reply.get('code',200)!=200 or
                     reply.get('error') or reply.get('errorStack') or
                     reply.get('fullPath',j['fullPath'])!=j['fullPath'] or
-                    reply.get('session')!=permitted['body']['session']):
+                    not policy.matches_target_session(reply.get('session'),j['enabled'])):
                     raise ValueError()
         finally:
             conn.close()
