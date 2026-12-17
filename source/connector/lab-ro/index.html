@@ -1,0 +1,15 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>L4 Unify · 관리 PC 연결 도우미</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body>
+<header><div class="bar"><div class="brand"><b>L4</b> Unify <small>2.3 RO</small></div><span class="mode">● &nbsp;관리 PC 연결 도우미 &nbsp; / &nbsp; 읽기 전용</span><a class="site" href="https://l4-console.example.invalid/" target="_blank" rel="noreferrer noopener">기존 웹 콘솔 열기</a><button id="quit">프로그램 종료</button></div></header>
+<main><div class="line"><div><p class="eyebrow">RADWARE &nbsp;/&nbsp; ALTEON</p><h1>관리 PC 연결 및 진단</h1></div><button id="connect" class="primary">연결 및 일괄 조회</button></div>
+<p>기존 L4 Unify v2.8의 장비 연결에서 수집하려면 먼저 이 PC에서 장비별 웹 연결을 선택하세요. 이 화면의 조회 결과는 PC에만 저장됩니다.</p>
+<div id="alert" role="status"></div>
+<div id="cards"></div>
+<section id="login" hidden><h2>등록 장비 연결</h2><p>기존 연결 파일과 저장된 SHA-256 지문을 확인합니다. 조회할 장비에만 계정을 입력하세요.</p>
+<div id="inputs"></div>
+<p>기본 조회는 한 번만 실행합니다. 자동 조회와 웹 연결은 15분 동안만 인증 정보를 메모리에 유지합니다. 실패 시 해당 장비의 세션을 닫습니다.</p>
+<p>웹 연결 시 기존 콘솔의 서명된 요청에 서비스·멤버 정보가 전달되며 웹에 저장될 수 있습니다. 지문 테스트와 새 조회는 선택한 장비의 기존 세션을 종료합니다.</p>
+<div class="actions"><button id="submit" class="primary">입력한 장비 조회</button><button id="cancel">닫기</button></div></section>
+<section id="detail"><div class="line"><div class="actions" id="devices"></div><button id="export">서비스 CSV ↓</button></div><nav id="tabs"></nav><div id="view"></div></section>
+<footer>로컬 수집 결과 &nbsp;·&nbsp; 표시 시각은 이 PC 기준 &nbsp;·&nbsp; 미확인 값은 — 로 표시 &nbsp;·&nbsp; 실장비 변경 잠금</footer>
+</main></body></html>

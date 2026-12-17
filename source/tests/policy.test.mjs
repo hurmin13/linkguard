@@ -1,0 +1,11 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { canViewDevice, canViewService, canOperate, validScope } from '../lib/policy.ts';
+const base={active:1,role:'operator',scope:{all:false,devices:['d1'],services:['s9']}};
+const s1={id:'s1',deviceId:'d1'},s2={id:'s2',deviceId:'d2'},s9={id:'s9',deviceId:'d9'};
+test('device scope includes its services but rejects other devices',()=>{assert.equal(canViewService(base,s1),true);assert.equal(canOperate(base,s1),true);assert.equal(canOperate(base,s2),false);assert.equal(canViewDevice(base,'d2'),false);});
+test('service-only grant does not allow whole-device access or sibling services',()=>{assert.equal(canOperate(base,s9),true);assert.equal(canViewDevice(base,'d9'),false);assert.equal(canOperate(base,{id:'s10',deviceId:'d9'}),false);});
+test('viewer with global read scope cannot change any member',()=>{const a={...base,role:'viewer',scope:{all:true,devices:[],services:[]}};assert.equal(canViewService(a,s2),true);assert.equal(canOperate(a,s1),false);assert.equal(canOperate(a,s2),false);});
+test('inactive users have neither read nor write access, including owner',()=>{for(const role of ['owner','operator','viewer']){const a={...base,active:0,role};assert.equal(canViewDevice(a,'d1'),false);assert.equal(canViewService(a,s9),false);assert.equal(canOperate(a,s1),false);}});
+test('owner has workspace access, unknown roles cannot operate',()=>{assert.equal(canOperate({...base,role:'owner'},s2),true);assert.equal(canOperate({...base,role:'admin'},s1),false);});
+test('malformed scope is rejected',()=>{for(const s of [null,{},[],{all:'true',devices:[],services:[]},{all:true,devices:[1],services:[]}])assert.equal(validScope(s),false);assert.equal(validScope(base.scope),true);});

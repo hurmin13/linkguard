@@ -1,0 +1,90 @@
+# Dependencies
+/node_modules/
+/.pnp
+.pnp.*
+# Keep authored Yarn tooling if the project adopts Yarn.
+/.yarn/*
+!/.yarn/patches/
+!/.yarn/plugins/
+!/.yarn/releases/
+!/.yarn/versions/
+
+# Generated builds and framework state
+/dist/
+/.next/
+/.vinext/
+/out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Test output
+/coverage/
+
+# Package-manager logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Local environment and keys
+.env*
+.dev.vars*
+*.pem
+
+# Checkout-local tool state
+/.wrangler/
+/.sites-runtime/
+
+# Workspace scaffolding and publication archives
+/.agents/
+/.codex/
+/outputs/
+/work/
+
+# OS metadata
+.DS_Store
+**/l4-*.json
+**/__pycache__/
+*.pyc
+
+# Local software repository and credentials
+/connector/images/
+*.iso
+/connector/l4-*.json
+
+# Local UCS archives, integrity receipts and host keys
+/connector/UCS_Backups/
+/connector/known_hosts
+*.ucs
+*.ucs.sha256
+backup-state.json
+*.part
+
+/connector/L4_Backups/
+/connector/**/*.cfg
+/connector/**/*.cfg.sha256
+
+# Local deployment and built distributions
+.openai/hosting.json
+*.exe
+*.zip
+*.sha256
+*.pfx
+*.key
+*.pcap*
+*.cfg
+*.jsonl
+*.kdbx
+*.p12
+*.p7b
+*.crt
+*.cer
+*.jks
+*.har
+*.log
+*.csv
+*.sqlite*
+*.db
+/connector/**/LabPins/
+/connector/**/ReadOnly23/
+/connector/**/l4-*.json

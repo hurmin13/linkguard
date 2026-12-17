@@ -1,0 +1,141 @@
+import { getDb } from "@/db";
+import { links } from "@/db/schema";
+import type { Device, Member, Service } from "./types";
+import { z } from "zod";
+import { alteonFacts } from "./alteon";
+
+export const supported = ["F5", "Alteon", "A10", "NetScaler"];
+const id = z.string().regex(/^[a-f0-9]{32}$/);
+const port = z.number().int().min(0).max(65535);
+const label = z.string().max(1024);
+const svc = z.object({
+  id,
+  name: label,
+  vip: label,
+  port,
+  protocol: label,
+  group: label,
+  algorithm: label,
+  persistence: label,
+  snat: label,
+  current: z.number().int().nonnegative().safe().optional(),
+  inBits: z
+    .string()
+    .regex(/^\d{1,23}$/)
+    .optional(),
+  outBits: z
+    .string()
+    .regex(/^\d{1,23}$/)
+    .optional(),
+});
+export const member = z.object({
+  id,
+  serviceId: id,
+  name: label,
+  ip: label,
+  port,
+  enabled: z.union([z.literal(-1), z.literal(0), z.literal(1)]),
+  health: z.enum(["up", "down", "unknown"]),
+  sessions: z.number().int().nonnegative().nullable(),
+  blocked: label,
+  realAdmin: label.optional(),
+  check: label.optional(),
+  runtimeCheck: label.optional(),
+});
+export const snapshot = z
+  .object({
+    services: z.array(svc).max(4000),
+    members: z.array(member).max(9000),
+    haRole: label,
+    alteon: alteonFacts.optional(),
+    cpu: z.number().min(0).max(100).optional(),
+    note: label,
+    software: z
+      .object({
+        version: z.string().max(120),
+        volume: z.string().max(50).optional(),
+      })
+      .optional(),
+  })
+  .superRefine((data, ctx) => {
+    const services = new Set(data.services.map((s) => s.id));
+    if (
+      services.size !== data.services.length ||
+      new Set(data.members.map((m) => m.id)).size !== data.members.length ||
+      data.members.some((m) => !services.has(m.serviceId))
+    )
+      ctx.addIssue({ code: "custom", message: "중복 또는 누락된 연결" });
+  });
+export type Snapshot = Omit<z.infer<typeof snapshot>, "services"> & {
+  services: (z.infer<typeof svc> & { rx?: number; tx?: number })[];
+  writable: boolean;
+  history: NonNullable<Device["history"]>;
+};
+export const liveId = (d: string, object: string) => d + "/" + object;
+export function expand(d: Device, link: typeof links.$inferSelect | undefined) {
+  const ds: Device = { ...d };
+  const services: Service[] = [],
+    members: Member[] = [];
+  if (link) {
+    const v: Snapshot | null = link.snapshot ? JSON.parse(link.snapshot) : null;
+    ds.paired = true;
+    ds.port = link.port;
+    ds.writable = !!v?.writable;
+    ds.note = v?.note;
+    ds.error = link.error || "";
+    ds.checkedAt = link.checkedAt || "";
+    ds.busy = link.until > Date.now();
+    if (link.job && !ds.busy && JSON.parse(link.job).kind === "change")
+      ds.error =
+        "직전 변경 결과를 확인하지 못했습니다. 지금 수집으로 상태를 확인하세요.";
+    ds.stale =
+      !!v &&
+      (!link.checkedAt || Date.now() - Date.parse(link.checkedAt) > 300000);
+    ds.history = v?.history || [];
+    ds.status = ds.error
+      ? "offline"
+      : v
+        ? ds.stale
+          ? "stale"
+          : "healthy"
+        : "pending";
+    if (v) {
+      ds.source = "live";
+      ds.haRole = v.haRole;
+      if (d.vendor === "Alteon" && v.alteon) {
+        ds.alteon = v.alteon;
+        ds.writable = false;
+      }
+      if (v.software) {
+        ds.version = v.software.version;
+        ds.software = v.software;
+      }
+      ds.cpu = v.cpu ?? null;
+      ds.lastSeen = link.checkedAt || d.lastSeen;
+      for (const { inBits: _in, outBits: _out, ...s } of v.services)
+        services.push({ ...s, id: liveId(d.id, s.id), deviceId: d.id });
+      for (const m of v.members)
+        members.push({
+          ...m,
+          id: liveId(d.id, m.id),
+          serviceId: liveId(d.id, m.serviceId),
+          revision: link.revision,
+        });
+    }
+  }
+  return { device: ds, services, members };
+}
+export async function liveData(db: ReturnType<typeof getDb>, ds: Device[]) {
+  const rows = await db.select().from(links);
+  const all = ds.map((d) =>
+    expand(
+      d,
+      rows.find((l) => l.deviceId === d.id),
+    ),
+  );
+  return {
+    devices: all.map((d) => d.device),
+    services: all.flatMap((d) => d.services),
+    members: all.flatMap((d) => d.members),
+  };
+}

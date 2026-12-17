@@ -1,0 +1,471 @@
+"use client";
+import { useState } from "react";
+import {
+  AlertTriangle,
+  Cable,
+  CircleCheck,
+  Download,
+  FileKey2,
+  KeyRound,
+  Link2,
+  LockKeyhole,
+  Monitor,
+  Plus,
+  RefreshCw,
+  Unplug,
+  X,
+} from "lucide-react";
+import type { Device } from "@/lib/types";
+import { alteonCandidates, collectAlteon, type Outcome } from "@/lib/alteon";
+import { Mark } from "./overview";
+
+type Result = {
+  lab?: string;
+  mode?: "pc" | "web";
+  ucs?: boolean;
+  backupKind?: "ucs" | "alteon-dump";
+  backup?: import("@/lib/backup").BackupState;
+  iso?: boolean;
+  queued?: boolean;
+  images?: import("@/lib/os").ImageInfo[];
+  phase?: string;
+  sent?: number;
+  size?: number;
+  version?: string;
+  volume?: string;
+  count?: number;
+  result?: string;
+  ok?: boolean;
+  config?: unknown;
+  message?: string;
+  nonce?: string;
+  jobId?: string;
+  error?: string;
+  signature?: string;
+  payload?: string;
+  writable?: boolean;
+};
+export async function jsonPost(
+  url: string,
+  data: unknown,
+  preview = "",
+): Promise<Result> {
+  const res = await fetch(url, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+      ...(preview ? { "x-demo-account": preview } : {}),
+    },
+    body: JSON.stringify(data),
+    cache: "no-store",
+  });
+  const body = (await res.json()) as Result;
+  if (!res.ok || body.ok === false)
+    throw new Error(body.error || "요청을 완료할 수 없습니다.");
+  return body;
+}
+export function downloadText(name: string, content: string) {
+  const url = URL.createObjectURL(
+    new Blob([content], { type: "application/json" }),
+  );
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+export async function local(path: string, data: unknown) {
+  let res: Response;
+  try {
+    res = await fetch("http://127.0.0.1:18741/" + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      mode: "cors",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      redirect: "error",
+      signal: AbortSignal.timeout(
+        path === "challenge" || path === "lab-state" || path === "os-status" ? 12000 : 130000,
+      ),
+      body: JSON.stringify(data),
+    });
+  } catch {
+    throw new Error(
+      path === "challenge" || path === "lab-state"
+        ? "관리 PC의 연결 프로그램을 실행하고 브라우저의 로컬 네트워크 접근을 허용하세요."
+        : "응답이 끊겼습니다. 다시 변경하기 전에 장비 상태를 확인하세요.",
+    );
+  }
+  const r = (await res.json()) as Result;
+  if (!res.ok) throw new Error(r.error || "관리 PC의 연결 파일을 확인하세요.");
+  return r;
+}
+export async function labMode(d: Device) {
+  const r = await local("lab-state", { deviceId: d.id });
+  if (r.lab !== "2.3-RO" || (r.mode !== "pc" && r.mode !== "web"))
+    throw new Error("관리 PC에서 Dynamic Lab 2.3 RO를 실행하세요.");
+  return r.mode;
+}
+export async function runRelay(
+  d: Device,
+  change?: {
+    member: string;
+    revision: number;
+    enabled: boolean;
+    reason: string;
+  },
+) {
+  const deviceId = d.id;
+  const { nonce, writable } = await local("challenge", { deviceId });
+  if (change && !writable)
+    throw new Error("현재 PC가 조회 전용입니다. 제어 모드로 다시 실행하세요.");
+  const job = await jsonPost("/api/link", {
+    deviceId,
+    action: "begin",
+    kind: change ? "change" : "sync",
+    nonce,
+    ...change,
+  });
+  const proof = await local("execute", {
+    deviceId,
+    payload: job.payload,
+    signature: job.signature,
+  });
+  const reply = await jsonPost("/api/link", {
+    deviceId,
+    action: "finish",
+    jobId: job.jobId,
+    payload: proof.payload,
+    signature: proof.signature,
+  });
+  return reply.message || "장비 응답을 확인했습니다.";
+}
+export function SiteLink() {
+  return (
+    <a className="btn primary" href="/L4-Unify-Connector.zip?v=2.8" download>
+      <Download size={17} />
+      연결 프로그램 받기
+    </a>
+  );
+}
+type Props = {
+  devices: Device[];
+  busy: boolean;
+  owner: boolean;
+  open: () => void;
+  sync: (d: Device) => void;
+  track: (id: string, ok: boolean) => void;
+  show: (d: Device) => void;
+  act: (fn: () => Promise<string>, done?: () => void) => Promise<void>;
+};
+export function RelayPanel({
+  devices,
+  busy,
+  owner,
+  open,
+  sync,
+  track,
+  show,
+  act,
+}: Props) {
+  const [selected, setSelected] = useState(""),
+    [port, setPort] = useState("443"),
+    [revoke, setRevoke] = useState(false);
+  const d = devices.find((x) => x.id === selected);
+  const [results, setResults] = useState<Outcome[]>([]);
+  const candidates = alteonCandidates(devices);
+  const labReady = owner && devices.some((d) => d.vendor === "Alteon" && d.paired && d.port === 443);
+  const batch = (inspectOnly: boolean) => act(async () => {
+    setResults([]);
+    const rows = await collectAlteon(devices, labMode, (d) => runRelay(d), inspectOnly);
+    setResults(rows);
+    if (!inspectOnly) rows.forEach((r) => track(r.id, r.ok));
+    const ok = rows.filter((r) => r.ok).length;
+    const label = inspectOnly ? "웹 연결 준비" : "웹 수집 성공";
+    const msg = label + " " + ok + "/" + rows.length + "대 · 각 장비의 결과를 확인하세요.";
+    if (ok !== rows.length) throw new Error(msg);
+    return msg;
+  });
+  const pair = async () => {
+    if (!d) return;
+    await act(
+      async () => {
+        const result = await jsonPost("/api/link", {
+          action: revoke ? "unlink" : "pair",
+          deviceId: d.id,
+          port: Number(port),
+          rotate: !!d.paired,
+        });
+        if (!revoke)
+          downloadText(
+            "l4-" + d.id + ".json",
+            JSON.stringify(result.config, null, 2),
+          );
+        return revoke
+          ? "장비 연결을 해제했습니다."
+          : "연결 파일을 받았습니다. 압축을 푼 폴더에 넣고 Start.cmd를 실행하세요.";
+      },
+      () => setSelected(""),
+    );
+  };
+  return (
+    <div className="connect-page">
+      <section className="panel steps">
+        <div className="panel-head">
+          <div>
+            <h2>{labReady ? "등록된 Alteon 연결하기" : "관리 PC에서 시작하기"}</h2>
+            <p>
+              관리망에 접근할 수 있는 PC에서 브라우저와 연결 프로그램을 함께
+              실행하세요.
+            </p>
+          </div>
+          {labReady ? <a className="btn primary" href="/L4-Unify-Lab-2.3-RO.zip" download><Download size={17} />조회 도우미 받기</a> : <SiteLink />}
+        </div>
+        <div className="stepgrid">
+          {(labReady ? [
+            {
+              icon: Monitor,
+              title: "관리 PC에서 실행",
+              body: "조회 도우미의 압축을 풀고 L4-Unify.exe를 실행하세요. 기존 연결 프로그램이 열려 있다면 작업 종료 후 Q로 닫으세요.",
+            },
+            {
+              icon: FileKey2,
+              title: "저장 지문 확인 및 로그인",
+              body: "기존 JSON을 재발급할 필요가 없습니다. 도우미에서 장비별 계정을 입력하고 웹 연결을 선택하세요.",
+            },
+            {
+              icon: Cable,
+              title: "이 화면에서 수집",
+              body: "PC 연결 확인을 누른 뒤 Alteon 수집을 선택하세요. 장비별 결과와 마지막 웹 저장 시각을 확인하세요.",
+            },
+          ] : [
+            {
+              icon: Monitor,
+              title: "연결 프로그램 준비",
+              body: "Python 3.10 이상이 설치된 PC에서 ZIP 파일을 풀어 주세요. 구성 백업 모드만 Paramiko 추가 설치가 필요합니다.",
+            },
+            {
+              icon: FileKey2,
+              title: "장비 등록과 연결 파일 발급",
+              body: "아래 목록에서 장비별 JSON을 발급하고 압축을 푼 폴더에 넣으세요. 서명 키가 포함되므로 안전하게 보관하세요.",
+            },
+            {
+              icon: Cable,
+              title: "실행 후 지금 수집",
+              body: "Check.cmd로 연결을 점검하고 Start.cmd를 실행하세요. 브라우저의 로컬 네트워크 접근을 허용하고 지금 수집을 선택하세요.",
+            },
+          ]).map((s, i) => (
+            <article key={s.title}>
+              <s.icon size={23} />
+              <h3>
+                {i + 1}. {s.title}
+              </h3>
+              <p>{s.body}</p>
+            </article>
+          ))}
+        </div>
+        <div className="security-note">
+          <LockKeyhole size={17} />
+          장비 비밀번호는 관리 PC 메모리에만 유지됩니다. 수집한 OS
+          버전·호스트명·VIP·IP·포트·성능·HA 상태 및 변경 이력은 이 비공개 사이트에 저장됩니다.
+        </div>
+      </section>
+      {owner && devices.some((x) => x.vendor === "Alteon") && (
+        <section className="panel lab-pair">
+          <div className="panel-head">
+            <div>
+              <h2>Alteon 일괄 조회</h2>
+              <p>Dynamic Lab 2.3 RO · 기존 연결 파일과 저장 지문을 사용합니다.</p>
+            </div>
+            <div className="connbuttons">
+              {!labReady && <a className="btn" href="/L4-Unify-Lab-2.3-RO.zip" download>
+                <Download size={16} />조회 도우미 받기
+              </a>}
+              <button className="btn" disabled={busy || !candidates.length}
+                onClick={() => batch(true)}>PC 연결 확인</button>
+              <button className="btn primary" disabled={busy || !candidates.length}
+                onClick={() => batch(false)}>Alteon 수집</button>
+            </div>
+          </div>
+          <p className="lab-help">PC에서 L4-Unify.exe를 실행한 뒤 장비별 웹 연결을 선택하세요.
+            PC 연결 확인은 장비에 로그인하지 않습니다. 수집은 관리 PC에서 허용한 HTTPS 443 장비만 대상으로 합니다.</p>
+          <div aria-live="polite">
+            {results.map((r) => (
+              <p className={r.ok ? "lab-result" : "warn-text lab-result"} key={r.id}>
+                <strong>{devices.find((item) => item.id === r.id)?.name}</strong> · {r.message}
+              </p>
+            ))}
+          </div>
+        </section>
+      )}
+      <section className="panel">
+        <div className="panel-head">
+          <div className="inline-heading">
+            <h2>실장비 연결</h2>
+            <span className="count-pill">{devices.length}</span>
+          </div>
+          {owner && (
+            <button className="btn" onClick={open}>
+              <Plus size={16} />
+              장비 등록
+            </button>
+          )}
+        </div>
+        {!devices.length && (
+          <div className="empty">
+            <Unplug size={31} />
+            <strong>연결할 장비를 등록하세요</strong>
+            <p>F5 BIG-IP · Radware Alteon · A10 Thunder · NetScaler ADC</p>
+          </div>
+        )}
+        {devices.map((item) => (
+          <div className="connection" key={item.id}>
+            <div className="connrow">
+              <Mark name={item.vendor} />
+              <button onClick={() => show(item)} className="connname">
+                <strong>{item.name}</strong>
+                <small>
+                  {item.vendor} · {item.mgmtIp}:{item.port || 443}
+                </small>
+              </button>
+              <span className="connstate">
+                {item.busy
+                  ? "작업 중"
+                  : item.error
+                    ? "수집 실패"
+                    : item.stale
+                      ? "수집 지연"
+                      : item.source === "live"
+                        ? item.writable
+                          ? "제어 모드"
+                          : "조회 전용"
+                        : item.paired
+                          ? "첫 수집 대기"
+                          : "미연결"}
+              </span>
+              {owner && item.vendor !== "기타" && (
+                <div className="connbuttons">
+                  {item.paired && (
+                    <button
+                      className="icon-btn"
+                      title="연결 해제"
+                      aria-label="연결 해제"
+                      onClick={() => {
+                        setSelected(item.id);
+                        setRevoke(true);
+                      }}
+                    >
+                      <Unplug size={17} />
+                    </button>
+                  )}
+                  <button
+                    className="btn"
+                    disabled={busy || item.busy}
+                    onClick={() => {
+                      setPort(String(item.port || 443));
+                      setSelected(item.id);
+                      setRevoke(false);
+                    }}
+                  >
+                    <KeyRound size={15} />
+                    {item.paired ? "재발급" : "연결 파일 발급"}
+                  </button>
+                  {item.paired && (
+                    <button
+                      className="btn primary"
+                      disabled={busy || item.busy}
+                      onClick={() => sync(item)}
+                    >
+                      <RefreshCw size={15} className={busy ? "spin" : ""} />
+                      {busy ? "처리 중" : "지금 수집"}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            {item.checkedAt && <p>마지막 웹 저장 · {new Date(item.checkedAt).toLocaleString("ko-KR")}</p>}
+            {item.error && <p className="warn-text">{item.error}</p>}
+            {item.note && <p>{item.note}</p>}
+            {d?.id === item.id && (
+              <div className="pair">
+                <div>
+                  <strong>
+                    {revoke
+                      ? "연결을 해제할까요?"
+                      : d.paired
+                        ? "새 연결 파일을 발급할까요?"
+                        : "장비 관리용 HTTPS 포트"}
+                  </strong>
+                  <p>
+                    {d.paired
+                      ? "먼저 관리 PC의 구성 백업 예약을 끄고 프로그램을 종료하세요. 기존 키, 수집본, 비교 기준과 웹 백업 현황이 삭제됩니다. 관리 PC의 백업 파일은 유지됩니다."
+                      : "파일은 한 번만 내려받을 수 있습니다. 장비의 HTTPS 포트를 확인하세요."}
+                  </p>
+                </div>
+                {!revoke && (
+                  <input
+                    aria-label="HTTPS 포트"
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={port}
+                    onChange={(e) => setPort(e.target.value)}
+                  />
+                )}
+                <button
+                  className={"btn " + (revoke ? "danger" : "primary")}
+                  disabled={
+                    busy ||
+                    (!revoke &&
+                      (!port || Number(port) < 1 || Number(port) > 65535))
+                  }
+                  onClick={pair}
+                >
+                  {revoke ? "해제 확인" : "발급 확인"}
+                </button>
+                <button
+                  className="icon-btn"
+                  onClick={() => setSelected("")}
+                  aria-label="취소"
+                >
+                  <X size={17} />
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+      </section>
+      <section className="panel support">
+        <div className="panel-head">
+          <h2>벤더별 연동 범위</h2>
+          {labReady && <SiteLink />}
+        </div>
+        {[
+          [
+            "F5",
+            "iControl REST",
+            "기본 Pool과 멤버 · VIP 연결·전송률 · CPU · TMOS ISO",
+          ],
+          ["Alteon", "Enhanced REST", "가상 서비스와 운영 그룹의 Real Server"],
+          ["A10", "aXAPI v3", "Virtual Port와 그룹 멤버 · VIP 연결·전송률"],
+          ["NetScaler", "NITRO", "LB vServer에 연결된 Service Group Member"],
+        ].map(([v, p, desc]) => (
+          <div key={v} className="support-row">
+            <Mark name={v} />
+            <strong>{v}</strong>
+            <span>{p}</span>
+            <span>{desc}</span>
+          </div>
+        ))}
+        <div className="security-note">
+          <AlertTriangle size={18} />
+          멤버 제어는 Start-Control.cmd에서 장비별로 허용한 뒤 다시 수집해야
+          합니다. ISO 전송은 Start-OS.cmd에서 별도로 허용하세요. 모델·OS별 API
+          응답과 HA 상태를 먼저 확인하세요. 자동 저장이나 HA 동기화는 실행하지
+          않습니다.
+        </div>
+      </section>
+    </div>
+  );
+}
