@@ -7,6 +7,8 @@ const links = z.object({ down: count, total: count }).refine((x) => x.down <= x.
 
 export function scopedLive(devices: Device[], scope: string) {
   return devices.filter(d => d.source !== "demo" && (!scope ||
+    (d.vendor === "F5" && !d.restricted && d.f5?.kind === "bigip-tenant" &&
+      (scope === "f5" || scope === "f5/" + d.id)) ||
     (d.vendor === "Alteon" && (scope === "alteon" || scope === "device/" + d.id))));
 }
 

@@ -460,6 +460,9 @@ export async function POST(request: Request) {
           "수집 결과의 필수 항목이나 중복된 객체를 확인하세요.",
         );
       const v = parsed.data;
+      if (v.f5 && (device.vendor !== "F5" || link.port !== 443 || response.writable !== false ||
+          /f5[\s_.-]*os/i.test(device.name+" "+device.model)))
+        throw new ApiError(422, "BIG-IP 테넌트의 등록 주소와 조회 전용 연결을 확인하세요.");
       if (v.alteon && device.vendor !== "Alteon")
         throw new ApiError(422, "Alteon 조회 정보와 등록 벤더가 일치하지 않습니다.");
       const up = v.members.filter(isUp).length;

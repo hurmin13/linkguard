@@ -1,0 +1,14 @@
+.tenant-inventory{min-width:0;overflow:hidden;margin-bottom:18px}
+.tenant-inventory .panel-head{flex-wrap:wrap;gap:12px}
+.tenant-inventory .panel-head p{font-size:13px;margin:6px 0 0}
+.tenant-scroll{overflow-x:auto;max-width:100%}
+.tenant-scroll table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tenant-scroll th,.tenant-scroll td{text-align:left;padding:12px 16px;font-size:13px}
+.tenant-scroll small,.lab-pair .check small{display:block;font-size:12px;opacity:.8;margin-top:4px}
+.tenant-host{background:transparent;border:0;padding:0;text-align:left;color:inherit;cursor:pointer;font:inherit}
+.tenant-host strong{color:var(--primary,#528afa)}
+.tenant-host:hover strong{text-decoration:underline}
+.lab-pair .connection:has(.check){display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 20px}
+.lab-pair .connection .check{display:flex;gap:12px;align-items:center;cursor:pointer}
+.lab-pair .connection:has(.check) p{margin:0;font-size:13px}
+.lab-pair .connection .check input{accent-color:#376deb;width:17px;height:17px}

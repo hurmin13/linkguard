@@ -70,6 +70,7 @@ import { AlteonPanel } from "./alteon-panel";
 import { LabNotes, CoveragePanel, EventContext } from "./collection-status";
 import { AlteonNetwork } from "./alteon-network";
 import { scopedLive, roleLabel } from "@/lib/alteon";
+import { F5TenantPanel } from "./f5-tenants";
 import { Overview, Mark, Logo, vendorLabel } from "./overview";
 import { canOperate } from "@/lib/policy";
 import type {
@@ -616,6 +617,7 @@ export default function Console() {
   const canFocus = isLive && ["dashboard","devices","services","map","events","config","report","software","migration","audit"].includes(page);
   const focus = canFocus ? viewTarget : "";
   const chosen = scopedLive(real, focus);
+  const tenantFocus = focus==="f5" || focus.startsWith("f5/");
   const subset =
     all?.devices.filter((d) =>
       isLive ? chosen.includes(d) : d.source === "demo",
@@ -765,6 +767,10 @@ export default function Console() {
   const collectAll = async (automatic = false) => {
     if (busy || loading || modal || all?.account.role !== "owner" || !isLive)
       return;
+    if (tenantFocus) {
+      if (!automatic) navigate("integrations");
+      return;
+    }
     const targets = (useLab ? alteonCandidates(paired) : paired).filter(
       (d) => !d.busy && !(automatic && (paused.current.has(d.id) || d.error)),
     );
@@ -940,7 +946,7 @@ export default function Console() {
       (vendor === "전체 벤더" || d.vendor === vendor) &&
       (status === "전체 상태" || d.status === status) &&
       (zone === "전체 위치" || d.zone === zone) &&
-      `${d.name} ${d.alteon?.hostname || ""} ${d.mgmtIp} ${vendorLabel(d.vendor)} ${d.organization}`
+      `${d.name} ${d.alteon?.hostname || d.f5?.hostname || ""} ${d.mgmtIp} ${vendorLabel(d.vendor)} ${d.organization}`
         .toLowerCase()
         .includes(q),
   );
@@ -1019,6 +1025,7 @@ export default function Console() {
                   </span>
                   <span>
                     <strong>{d.name}</strong>
+                    {d.f5 && <small>{d.f5.hostname}</small>}
                     <small>{d.alteon?.model || d.model}</small>
                   </span>
                 </button>
@@ -1356,17 +1363,20 @@ export default function Console() {
           <div className="page-heading">
             <div className="title-row">
               <h1>{titles[page]}</h1>
-              {canFocus && (viewTarget || real.some(d => d.vendor === "Alteon")) && (
+              {canFocus && (viewTarget || real.some(d => d.vendor === "Alteon" || d.f5)) && (
                 <select className="source-select live l4-device-scope" aria-label="조회 장비 범위"
                   value={viewTarget} disabled={busy || loading} onChange={e => {
                     setViewTarget(e.target.value); setMinutes(0); setLabOnly(true);
                     setSearch("");setVendor("전체 벤더");setZone("전체 위치");setStatus("전체 상태");setMapService("");
                   }}>
                   <option value="">전체 실장비</option>
-                  <option value="alteon">Alteon 전체</option>
+                  {real.some(d=>d.f5) && <option value="f5">BIG-IP 테넌트 전체</option>}
+                  {real.filter(d=>d.f5).map(d=>
+                    <option key={d.id} value={"f5/"+d.id}>{d.f5?.hostname} · {d.mgmtIp}</option>)}
+                  {real.some(d=>d.vendor==="Alteon") && <option value="alteon">Alteon 전체</option>}
                   {real.filter(d => d.vendor==="Alteon").map(d=>
                     <option key={d.id} value={"device/"+d.id}>{d.alteon?.hostname || d.name} · {d.mgmtIp}</option>)}
-                  {viewTarget.startsWith("device/") && !chosen.length && <option value={viewTarget}>대상 없음</option>}
+                  {viewTarget && !chosen.length && <option value={viewTarget}>대상 없음</option>}
                 </select>
               )}
               {state &&
@@ -1490,7 +1500,7 @@ export default function Console() {
               {["dashboard", "events", "report", "map"].includes(page) &&
                 isLive &&
                 owner &&
-                paired.length > 0 && (
+                !tenantFocus && paired.length > 0 && (
                   <section className="panel timer-panel">
                     <div>
                       <strong>실장비 수집 · {useLab ? "Alteon 조회 전용" : "전체 벤더"}</strong>
@@ -1532,6 +1542,9 @@ export default function Console() {
                   </section>
                 )}
               {isLive && page==="events" && <EventContext state={state} />}
+              {isLive && ["dashboard","devices","services"].includes(page) &&
+                <F5TenantPanel state={state} open={item=>setModal({type:"device",item})}
+                  connect={()=>navigate("integrations")} />}
               {isLive && ["dashboard","devices","services","report","config"].includes(page) && (
                 <AlteonPanel key={page+focus+state.account.id} state={state} page={page}
                   openDevice={item => setModal({type:"device",item})}
@@ -1579,7 +1592,7 @@ export default function Console() {
                   busy={busy || loading}
                   refresh={load}
                   collect={collectAll}
-                  collectLabel={useLab ? "Alteon 수집" : "전체 수집"}
+                  collectLabel={tenantFocus ? "BIG-IP 선택 조회" : useLab ? "Alteon 수집" : "전체 수집"}
                   connect={() => navigate("integrations")}
                 />
               )}
@@ -2443,6 +2456,7 @@ export default function Console() {
                     <Vendor name={d.vendor} />
                     <div>
                       <h3>{d.alteon?.model || d.model}</h3>
+                      {d.f5 && <p>호스트명 {d.f5.hostname} · BIG-IP 테넌트 · 조회 전용</p>}
                       <p>{d.version}</p>
                     </div>
                     <DeviceBadge device={d} />

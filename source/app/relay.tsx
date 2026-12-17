@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   AlertTriangle,
   Cable,
@@ -17,12 +17,17 @@ import {
 } from "lucide-react";
 import type { Device } from "@/lib/types";
 import { alteonCandidates, collectAlteon, type Outcome } from "@/lib/alteon";
+import {
+  F5_BATCH_LIMIT, F5_BUILD, collectSelectedF5, f5Block, type F5Outcome,
+} from "@/lib/f5-collection";
 import { Mark } from "./overview";
 
 type Result = {
   lab?: string;
   mode?: "pc" | "web";
   build?: string;
+  host?: string;
+  port?: number;
   ucs?: boolean;
   backupKind?: "ucs" | "alteon-dump";
   backup?: import("@/lib/backup").BackupState;
@@ -130,9 +135,12 @@ export async function runRelay(
     enabled: boolean;
     reason: string;
   },
+  requireReadOnly = false,
 ) {
   const deviceId = d.id;
   const { nonce, writable, control } = await local("challenge", { deviceId });
+  if (requireReadOnly && (change || writable !== false || control))
+    throw new Error("조회 전용 세션을 확인할 수 없어 수집을 중단했습니다.");
   const guarded = !!change && d.vendor === "Alteon";
   if (guarded && (!change.scope || control !== "approved-v1" || writable !== true))
     throw new Error("PC의 1회 승인 대기 세션과 웹 수집을 확인하세요.");
@@ -177,6 +185,108 @@ type Props = {
   show: (d: Device) => void;
   act: (fn: () => Promise<string>, done?: () => void) => Promise<void>;
 };
+
+function F5BatchPanel({
+  devices, busy, track, act, open,
+}: Pick<Props, "devices" | "busy" | "track" | "act" | "open">) {
+  const [selection, setSelection] = useState<string[]>([]);
+  const [results, setResults] = useState<F5Outcome[]>([]);
+  const running = useRef(false);
+  const inventory = devices.filter(d =>
+    d.vendor === "F5" && d.source !== "demo" && !d.restricted);
+  const ids = inventory.filter(d => !f5Block(d) && selection.includes(d.id)).map(d => d.id);
+  const toggle = (id: string, checked: boolean) => {
+    if (busy || running.current) return;
+    setResults([]);
+    if (!checked) setSelection(ids.filter(current => current !== id));
+    else if (ids.length < F5_BATCH_LIMIT && !ids.includes(id)) setSelection([...ids, id]);
+  };
+  const batch = async (inspectOnly: boolean) => {
+    if (busy || running.current || !ids.length || ids.length > F5_BATCH_LIMIT) return;
+    running.current = true;
+    try {
+      await act(async () => {
+        setResults([]);
+        const rows = await collectSelectedF5(
+          devices, ids, d => local("lab-state", { deviceId: d.id }),
+          d => runRelay(d, undefined, true), inspectOnly,
+        );
+        setResults(rows);
+        for (const r of rows) if (!inspectOnly || !r.ok) track(r.id, r.ok);
+        if (!inspectOnly) setSelection([]);
+        const success = rows.filter(r => r.ok).length;
+        const label = inspectOnly ? "BIG-IP 웹 연결 준비" : "BIG-IP 웹 수집 성공";
+        const summary = label + " " + success + "/" + rows.length + "대";
+        if (success !== rows.length) throw new Error(summary + " · 장비별 결과를 확인하세요.");
+        return summary;
+      });
+    } finally {
+      running.current = false;
+    }
+  };
+  return (
+    <section className="panel lab-pair" aria-label="F5 BIG-IP 선택 조회">
+      <div className="panel-head">
+        <div>
+          <h2>F5 BIG-IP 선택 조회</h2>
+          <p>조회 전용 도우미 {F5_BUILD} · HTTPS 443 · {ids.length} / {F5_BATCH_LIMIT}대 선택</p>
+        </div>
+        <div className="connbuttons">
+          <button className="btn" disabled={busy} onClick={open}>
+            <Plus size={15} />장비 등록
+          </button>
+          <a className="btn" href="/L4-Unify-F5-2.5.0-RO.zip" download>
+            <Download size={15} />F5 조회 도우미 받기
+          </a>
+        </div>
+      </div>
+      <p className="lab-help">
+        BIG-IP 관리 주소를 장비별로 등록하세요. rSeries는 테넌트 관리 주소를 입력하고
+        모델에 ‘BIG-IP TMOS’를 함께 적으세요. F5OS 플랫폼 관리 주소는 제외합니다.
+        신규 장비는 아래 ‘실장비 연결’에서 연결 파일을 발급하세요. 기존 파일은 재발급할 필요가 없습니다.
+      </p>
+      <p className="lab-help">
+        관리 PC에서 Start-F5-Read.cmd를 실행하고 계정을 입력해 조회한 장비만 선택하세요.
+        연결 확인은 PC 세션만 확인합니다. 선택 수집은 준비된 장비마다 한 번씩 실행하고 결과를 웹에 저장합니다.
+      </p>
+      {inventory.map(item => {
+        const block = f5Block(item);
+        const checked = ids.includes(item.id);
+        const result = results.find(r => r.id === item.id);
+        return (
+          <div className="connection" key={item.id}>
+            <label className="check">
+              <input type="checkbox" checked={checked} autoComplete="off"
+                disabled={busy || !!block || (!checked && ids.length >= F5_BATCH_LIMIT)}
+                onChange={e => toggle(item.id, e.currentTarget.checked)} />
+              <span>
+                <strong>{item.name}</strong> · {item.model}
+                {item.f5 && <small>{item.f5.hostname} · {item.version} · {item.haRole} · API 성공 {item.f5.requests-item.f5.incomplete}/{item.f5.requests}</small>}
+                <small>{item.mgmtIp}{item.port ? ":" + item.port : ""}
+                  {block ? " · " + block : ""}
+                  {item.checkedAt && " · 마지막 웹 저장 " + new Date(item.checkedAt).toLocaleString("ko-KR")}
+                </small>
+              </span>
+            </label>
+            <div aria-live="polite">
+              {result && <p className={result.ok ? "" : "warn-text"}>{result.message}</p>}
+            </div>
+          </div>
+        );
+      })}
+      <div className="panel-head">
+        <span className="muted">선택한 BIG-IP만 조회합니다. 자동 재시도는 없습니다.</span>
+        <div className="connbuttons">
+          <button className="btn" disabled={busy || !ids.length}
+            onClick={() => void batch(true)}>선택 장비 연결 확인</button>
+          <button className="btn primary" disabled={busy || !ids.length}
+            onClick={() => void batch(false)}>BIG-IP 선택 수집 ({ids.length}대)</button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function RelayPanel({
   devices,
   busy,
@@ -289,6 +399,9 @@ export function RelayPanel({
           버전·호스트명·VIP·IP·포트·성능·HA 상태 및 변경 이력은 이 비공개 사이트에 저장됩니다.
         </div>
       </section>
+      {owner && (
+        <F5BatchPanel devices={devices} busy={busy} track={track} act={act} open={open} />
+      )}
       {owner && devices.some((x) => x.vendor === "Alteon") && (
         <section className="panel lab-pair">
           <div className="panel-head">

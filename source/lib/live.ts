@@ -50,6 +50,12 @@ export const snapshot = z
     members: z.array(member).max(9000),
     haRole: label,
     alteon: alteonFacts.optional(),
+    f5: z.object({
+      kind: z.literal("bigip-tenant"),
+      hostname: z.string().trim().min(1).max(255),
+      requests: z.number().int().min(1).max(600),
+      incomplete: z.number().int().min(0).max(600),
+    }).refine(f=>f.incomplete<=f.requests).optional(),
     cpu: z.number().min(0).max(100).optional(),
     note: label,
     software: z
@@ -104,6 +110,10 @@ export function expand(d: Device, link: typeof links.$inferSelect | undefined) {
     if (v) {
       ds.source = "live";
       ds.haRole = v.haRole;
+      if (d.vendor === "F5" && v.f5) {
+        ds.f5 = v.f5;
+        ds.writable = false;
+      }
       if (d.vendor === "Alteon" && v.alteon) {
         ds.alteon = v.alteon;
         ds.writable = v.writable === true && v.alteon.control === "approved-v1" && !ds.error && !ds.stale;

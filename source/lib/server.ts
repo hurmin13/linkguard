@@ -151,6 +151,7 @@ export async function readState(request: Request): Promise<State> {
               throughput: 0,
               restricted: true,
               alteon: undefined,
+              f5: undefined,
               software: undefined,
               version: "미확인",
               history: [],

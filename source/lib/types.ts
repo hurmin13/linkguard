@@ -27,6 +27,7 @@ export type Device = {
   throughput: number;
   source: string;
   alteon?: import("./alteon").AlteonFacts;
+  f5?: { kind:"bigip-tenant"; hostname:string; requests:number; incomplete:number };
   lastSeen: string;
   restricted?: boolean;
   paired?: boolean;
