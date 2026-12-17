@@ -1,6 +1,7 @@
 import type { Device, Member } from "./types";
 export function blockChange(d: Device, m: Member, ms: Member[]) {
   if (d.source === "demo") return "";
+  if (d.f5) return "BIG-IP 테넌트 조회 전용 · 장비 변경 잠금";
   if (d.alteon || d.vendor === "Alteon") return "Alteon 일반 변경 잠금 · 전용 영향 확인을 이용하세요.";
   if (d.busy) return "이미 장비 작업이 진행 중입니다.";
   if (d.status !== "healthy" || d.stale)

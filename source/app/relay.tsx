@@ -332,7 +332,9 @@ export function RelayPanel({
           );
         return revoke
           ? "장비 연결을 해제했습니다."
-          : "연결 파일을 받았습니다. 압축을 푼 폴더에 넣고 Start.cmd를 실행하세요.";
+          : d.vendor==="F5" && /big[ -]?ip|tenant|테넌트/i.test(d.model)
+            ? "발급한 파일을 도우미 매뉴얼의 F5RO25 연결 폴더에 넣고 Start-F5-Read.cmd를 실행하세요."
+            : "연결 파일을 받았습니다. 압축을 푼 폴더에 넣고 Start.cmd를 실행하세요.";
       },
       () => setSelected(""),
     );
@@ -342,10 +344,9 @@ export function RelayPanel({
       <section className="panel steps">
         <div className="panel-head">
           <div>
-            <h2>{labReady ? "등록된 Alteon 연결하기" : "관리 PC에서 시작하기"}</h2>
+            <h2>{labReady ? "Alteon 조회 도우미 사용법" : "관리 PC에서 시작하기"}</h2>
             <p>
-              관리망에 접근할 수 있는 PC에서 브라우저와 연결 프로그램을 함께
-              실행하세요.
+              관리 PC에서는 한 번에 하나의 도우미만 실행하세요. F5 테넌트는 아래 ‘F5 BIG-IP 선택 조회’를 사용하세요.
             </p>
           </div>
           {labReady ? <a className="btn primary" href="/L4-Unify-Lab-2.3.1-RO.zip" download><Download size={17} />조회 도우미 2.3.1 받기</a> : <SiteLink />}

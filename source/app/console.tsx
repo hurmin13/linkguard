@@ -161,6 +161,8 @@ function Badge({ status }: { status: string }) {
   );
 }
 function DeviceBadge({ device }: { device: Device }) {
+  if (device.f5 && device.status === "healthy")
+    return <Badge status={device.f5.incomplete ? "warning" : "collected"} />;
   if (device.status !== "healthy" || !device.alteon)
     return <Badge status={device.status} />;
   const down = [device.alteon.ports, device.alteon.interfaces].some(
@@ -978,7 +980,7 @@ export default function Console() {
       (vendor === "전체 벤더" || d?.vendor === vendor) &&
       (status === "전체 상태" || serviceStatus(s) === status) &&
       (zone === "전체 위치" || d?.zone === zone) &&
-      `${s.name} ${s.vip}:${s.port} ${s.group || ""} ${d?.name} ${vendorLabel(d?.vendor ?? "")} ${(
+      `${s.name} ${s.vip}:${s.port} ${s.group || ""} ${d?.name} ${d?.f5?.hostname ?? ""} ${vendorLabel(d?.vendor ?? "")} ${(
         byService.get(s.id) || []
       )
         .map((m) => `${m.name} ${m.ip}:${m.port}`)
@@ -1146,7 +1148,7 @@ export default function Console() {
           <option value="disabled">비활성</option>
         )}
         <option value="unknown">미확인</option>
-        <option value="offline">연결 끊김 / 중단</option>
+        <option value="offline">{type==="services" ? "정상 활성 없음" : "연결 끊김 / 중단"}</option>
         {type === "devices" && (
           <>
             <option value="pending">연결 대기</option>
@@ -1718,7 +1720,7 @@ export default function Console() {
                                 </div>
                               </td>
                               <td>
-                                <Badge status={liveAlteon(d) && serviceStatus(s)==="offline" ? "serviceDown" : serviceStatus(s)} />
+                                <Badge status={(liveAlteon(d) || d.f5) && serviceStatus(s)==="offline" ? "serviceDown" : serviceStatus(s)} />
                               </td>
                               <td>
                                 {liveAlteon(d) ? (
@@ -1784,8 +1786,7 @@ export default function Console() {
                   </div>
                   <div className="table-footer">
                     <span>
-                      {filteredServices.length}개 서비스 · 서버 상태 변경은 상세
-                      화면에서 가능합니다.
+                      {filteredServices.length}개 서비스 · {tenantFocus ? "BIG-IP 테넌트 조회 전용 · 서버의 관리 상태와 Health를 구분합니다." : "상세 보기에서 서버 상태와 제어 가능 여부를 확인하세요."}
                     </span>
                   </div>
                 </section>
@@ -2153,7 +2154,7 @@ export default function Console() {
                         {s.vip}:{s.port}
                       </strong>
                     </div>
-                    <Badge status={liveAlteon(d) && serviceStatus(s)==="offline" ? "serviceDown" : serviceStatus(s)} />
+                    <Badge status={(liveAlteon(d) || d.f5) && serviceStatus(s)==="offline" ? "serviceDown" : serviceStatus(s)} />
                   </div>{" "}
                   {s.group && (
                     <div className="group-line">
@@ -2569,7 +2570,7 @@ export default function Console() {
                             {s.vip}:{s.port}
                           </small>
                         </span>
-                        <Badge status={liveAlteon(d) && serviceStatus(s)==="offline" ? "serviceDown" : serviceStatus(s)} />
+                        <Badge status={(liveAlteon(d) || d.f5) && serviceStatus(s)==="offline" ? "serviceDown" : serviceStatus(s)} />
                         <ChevronRight size={17} />
                       </button>
                     ))}
@@ -2577,7 +2578,7 @@ export default function Console() {
                     <Empty
                       title="조회 가능한 서비스가 없습니다"
                       text={
-                        d.source === "inventory"
+                        d.f5 ? "최근 웹 저장본에서 기본 Pool과 연결된 가상 서버가 0개입니다." : d.source === "inventory"
                           ? "실장비 연동 후 서비스 정보를 수집할 수 있습니다."
                           : "대기 장비이거나 할당된 서비스가 없습니다."
                       }

@@ -1,6 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { collectSelectedF5, f5Block } from "../lib/f5-collection.ts";
+import { scopedLive } from "../lib/alteon.ts";
+import { blockChange } from "../lib/guards.ts";
+
+test("Tenant scope requires a signed live projection and stays read only",()=>{
+  const one=device("one",{source:"live",f5:{kind:"bigip-tenant"},writable:true,status:"healthy"});
+  const two=device("two",{source:"live",f5:{kind:"bigip-tenant"}});
+  const devices=[one,two,device("older"),{...two,id:"private",restricted:true},
+    {...one,id:"example",source:"demo"},{...two,id:"other",vendor:"Alteon"}];
+  assert.deepEqual(scopedLive(devices,"f5"),[one,two]);
+  assert.deepEqual(scopedLive(devices,"f5/one"),[one]);
+  assert.deepEqual(scopedLive(devices,"f5/older"),[]);
+  assert.match(blockChange(one,{enabled:1},[]),/조회 전용/);
+});
 
 function device(id, extra = {}) {
   return {

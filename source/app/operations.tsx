@@ -360,7 +360,7 @@ function MapView({ state, selected, openService, openDevice }: Props) {
             </button>
             <button className="btn primary" onClick={() => openService(s)}>
               <SlidersHorizontal size={16} />
-              {d.vendor === "Alteon" && d.source !== "demo" ? "서버 상세 · ENA/DIS 영향 확인" : "서버 상세 · ENA/DIS"}
+              {d.f5 ? "서버 상세 · 조회 전용" : d.vendor === "Alteon" && d.source !== "demo" ? "서버 상세 · ENA/DIS 영향 확인" : "서버 상세 · ENA/DIS"}
             </button>
           </div>
           {(d.status === "offline" || d.stale) && (
