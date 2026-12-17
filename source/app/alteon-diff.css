@@ -1,0 +1,49 @@
+.al-panel .nd-compare {
+  padding: 16px 20px;
+  border-top: 1px solid var(--line);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.nd-compare .nd-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  flex-wrap: wrap;
+}
+.nd-compare .nd-heading h3 { margin: 0; color: var(--ink); font-size: 16px; }
+.nd-compare .nd-heading span, .nd-compare p { font-size: 13px; margin: 6px 0; }
+.nd-compare .nd-warn { color: var(--warn); }
+.nd-compare .nd-change { color: var(--blue); font-weight: 650; }
+.nd-compare .nd-scroll { margin: 12px 0; overflow: auto; border: 1px solid var(--line); border-radius: 9px; }
+.nd-compare .nd-scroll table { min-width: 690px; width: 100%; }
+.nd-compare .nd-scroll :is(th,td) {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-align: left;
+  padding: 10px 12px;
+  font-size: 14px;
+  vertical-align: middle;
+}
+.nd-compare .nd-scroll tbody th { background: var(--paper); color: var(--ink); }
+.nd-compare details { padding: 6px 0; }
+.nd-compare summary { cursor: pointer; color: var(--blue); font-weight: 600; }
+.nd-compare .nd-sides {
+  margin-top: 8px;
+  padding: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  background: var(--soft);
+  border-radius: 8px;
+  max-height: 320px;
+  overflow: auto;
+}
+.nd-compare .nd-sides ul { margin: 5px 0 0; padding-left: 18px; font-variant-numeric: tabular-nums; }
+.nd-compare .nd-sides li { padding: 2px 0; }
+@container (max-width: 640px) {
+  .al-panel .nd-compare { padding: 12px; }
+  .nd-compare .nd-sides { grid-template-columns: minmax(0,1fr); }
+}

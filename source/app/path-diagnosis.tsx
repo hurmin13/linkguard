@@ -5,6 +5,7 @@ import { Network, Server, Layers, Activity } from "lucide-react";
 import type { Device, Member, Service, State } from "@/lib/types";
 import { pathEvidence, sharedMemberId, type SubnetEvidence } from "@/lib/path-evidence";
 import "./path-diagnosis.css";
+import { useWiring } from "./collection-status";
 
 function Side({title, ip, port, match}: {
   title: string; ip: string; port: number; match?: SubnetEvidence;
@@ -29,6 +30,7 @@ export function PathDiagnosis({state, device, service, target, selectService}: {
   state: State; device: Device; service: Service; target?: Member; selectService: (item: Service, memberId: string) => void;
 }) {
   const report = useMemo(()=>pathEvidence(state,device.id), [state, device.id]);
+  const wiring = useWiring(device);
   if (!report || state.preview || device.restricted || !device.alteon?.network?.interfaces) return null;
   const path=report.services.find(row=>row.service.id===service.id);
   if(!path) return null;
@@ -39,7 +41,7 @@ export function PathDiagnosis({state, device, service, target, selectService}: {
   const linksDown=!!allPorts?.total && allPorts.down===allPorts.total;
   const vipDown=path.vip.status==="down";
   const realDown=selected?.real.status==="down";
-  const note=linksDown
+  const note=wiring ? "관리망만 연결 · " + wiring : linksDown
     ? "수집된 물리 포트가 모두 down입니다. 서비스망 연결이 필요한 장비라면 케이블과 상대 스위치의 링크 상태를 먼저 확인하세요."
     : vipDown || realDown
       ? "주소 대역이 일치하는 IP 인터페이스가 down입니다. 해당 VLAN과 연결 포트를 확인하세요."

@@ -1,6 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pathEvidence, sharedMemberId } from "../lib/path-evidence.ts";
+import { pathEvidence, sharedMemberId, vipEvidence } from "../lib/path-evidence.ts";
+
+test("VIP evidence counts addresses once and does not equate absent interfaces with an unmatched subnet",()=>{
+ const row=(vip,kind)=>({service:{vip},vip:{kind}});
+ const res=vipEvidence({services:[row("192.0.2.2","matched"),row("192.0.2.2","matched"),row("198.51.100.4","unmatched"),row("203.0.113.2","incomplete")]});
+ assert.deepEqual([res.matched,res.unmatched,res.unknown],[1,1,1]);
+ assert.equal(res.rows[0].count,2);
+ assert.equal(vipEvidence(null),null);
+});
 
 test("changing a group retains the selected Real address across service-specific IDs",()=>{
   const selected={ip:"192.0.2.143",name:"rsB",id:"former-id"};

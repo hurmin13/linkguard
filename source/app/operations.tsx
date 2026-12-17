@@ -36,6 +36,7 @@ import {
 import { Mark, vendorLabel } from "./overview";
 import { roleLabel } from "@/lib/alteon";
 import { PathDiagnosis } from "./path-diagnosis";
+import { LabFlag } from "./collection-status";
 
 type OpsPage = "map" | "events" | "config" | "report";
 type Props = {
@@ -658,6 +659,7 @@ function EventView({ watch, goMap, openDevice }: Props) {
             )}
             <div>
               <strong>{r.title}</strong>
+              <LabFlag device={r.device}/>
               <small>{r.detail}</small>
             </div>
             <button

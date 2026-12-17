@@ -1,0 +1,38 @@
+.co-box,.co-explain {
+  font-size:14px;line-height:1.55;margin:0 0 18px;word-break:keep-all;
+  overflow-wrap:anywhere;color:var(--text);container-type:inline-size;
+}
+.co-head,.co-head h2,.co-top,.co-grid>div>div,.co-top>div,.co-top label,.co-flag {
+  display:flex;align-items:center;flex-wrap:wrap;gap:7px;
+}
+.co-head {justify-content:space-between;padding:16px 20px 4px}
+.co-head h2 {color:var(--ink);margin:0}
+.co-head svg,.co-box summary {color:var(--blue)}
+.co-box p {margin:0;padding:0 20px 14px;color:var(--text);font-size:13px}
+.co-row {border-top:1px solid var(--line);padding:15px 20px}
+.co-top {display:grid;grid-template-columns:minmax(155px,1fr) minmax(200px,1.4fr) auto;gap:10px 22px}
+.co-top b,.co-grid b {color:var(--ink)}
+.co-top>div>span,.co-grid small {font-size:13px;color:var(--text)}
+.co-top label {cursor:pointer;font-weight:600}
+.co-top input {width:16px;height:16px;accent-color:var(--blue)}
+.co-row details {margin-top:8px}
+.co-box summary {cursor:pointer;font-size:14px;font-weight:600;padding:3px 0;width:fit-content}
+.co-grid {display:grid;gap:10px;margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}
+.co-grid>div {background:var(--soft);padding:12px 14px;border-radius:10px}
+.co-grid .co-vip {display:grid;gap:4px;padding:12px 14px;text-align:left;background:var(--soft);border:1px solid var(--line);border-radius:10px;color:var(--text)}
+.co-grid .co-vip:hover {border-color:var(--blue)}
+.co-grid .co-vip small {color:var(--blue)}
+.co-grid>div>div {justify-content:space-between;margin-bottom:4px}
+.co-row p,.co-explain {background:var(--tint);border-radius:8px;padding:10px 14px;margin-top:10px;color:var(--text)}
+.co-explain {padding:14px 20px}
+.co-explain b {color:var(--ink)}
+.co-explain p {margin:5px 0 0}
+.co-flag {display:inline-flex;color:var(--blue);font-size:12px;font-weight:600;background:var(--tint);padding:3px 7px;border-radius:6px;gap:5px;margin:4px 4px 0}
+.co-box .co-ok {color:var(--green)}
+.co-box .co-missing,.co-box .co-muted {color:var(--warn)}
+.co-box .co-help {padding-top:13px;border-top:1px solid var(--line)}
+@container (max-width:630px){
+ .co-top{grid-template-columns:1fr;gap:7px}
+ .co-top label {padding:4px 0}
+ .co-row {padding:13px 14px}
+}

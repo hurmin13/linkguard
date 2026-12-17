@@ -65,6 +65,7 @@ import { RelayPanel, runRelay, jsonPost, labMode } from "./relay";
 import { alteonCandidates, collectAlteon } from "@/lib/alteon";
 import { AlteonDetails } from "./alteon";
 import { AlteonPanel } from "./alteon-panel";
+import { LabNotes, CoveragePanel, EventContext } from "./collection-status";
 import { AlteonNetwork } from "./alteon-network";
 import { scopedLive, roleLabel } from "@/lib/alteon";
 import { Overview, Mark, Logo, vendorLabel } from "./overview";
@@ -1141,6 +1142,7 @@ export default function Console() {
     navigate("map");
   };
   return (
+    <LabNotes state={all}>
     <div
       className={
         "app-shell" + (compact ? " collapsed" : "") + (dark ? " dark" : "")
@@ -1483,12 +1485,14 @@ export default function Console() {
                     </div>
                   </section>
                 )}
+              {isLive && page==="events" && <EventContext state={state} />}
               {isLive && ["dashboard","devices","services","report","config"].includes(page) && (
                 <AlteonPanel key={page+focus+state.account.id} state={state} page={page}
                   openDevice={item => setModal({type:"device",item})}
                   openService={item => setModal({type:"service",item})}
                   goMap={goMap} connect={()=>navigate("integrations")} />
               )}
+              {isLive && page==="devices" && <CoveragePanel state={state} goMap={goMap}/>}
               {page === "dashboard" && (
                 <Overview
                   key={isLive ? "live" : "demo"}
@@ -1997,6 +2001,7 @@ export default function Console() {
                   open={() => setModal({ type: "device-new" })}
                 />
               )}
+              {page==="integrations" && all && <CoveragePanel state={all} />}
               <footer className="page-footer">
                 <span>L4 Unify · v2.8</span>
                 <span>
@@ -2631,6 +2636,7 @@ export default function Console() {
         </Modal>
       )}
     </div>
+    </LabNotes>
   );
 }
 function safeJson(s: string) {

@@ -5,6 +5,8 @@ import { Activity, ArrowUpRight, Cable, Download, GitCompare, Network, Server } 
 import type { Device, Service, State } from "@/lib/types";
 import { analyseAlteon, compareAlteon } from "@/lib/alteon-insights";
 import "./alteon-panel.css";
+import { AlteonDiff } from "./alteon-diff";
+import { LabFlag } from "./collection-status";
 
 type Props = {
   page: string;
@@ -41,6 +43,7 @@ function DeviceName({ row, open }: {row: Row; open: Actions["openDevice"]}) {
       {row.device.name} <ArrowUpRight size={14} />
     </button>
     <Saved row={row} />
+    <LabFlag device={row.device}/>
   </div>;
 }
 
@@ -157,7 +160,8 @@ function Compare({rows, open}: {rows: Row[]; open: Actions["openService"]}) {
           </tr>)}</tbody>
         </table>
         {!visible.length && <p className="al-empty">두 저장본에 비교할 서비스가 없습니다.</p>}
-      </div>} />
+    </div>} />
+    <AlteonDiff left={left.device} right={right.device} />
   </>;
 }
 

@@ -27,6 +27,21 @@ export type DeviceEvidence = {
   uniqueRealIps: number;
 };
 
+export function vipEvidence(report: DeviceEvidence | null) {
+  if (!report) return null;
+  const groups = new Map<string, {service: Service; vip: SubnetEvidence; count: number}>();
+  for(const row of report.services) {
+    const key = row.service.vip || "";
+    const prior = groups.get(key);
+    if(prior) prior.count++;
+    else groups.set(key, {service:row.service, vip:row.vip, count:1});
+  }
+  const rows = [...groups.values()];
+  return {rows, matched:rows.filter(r=>r.vip.kind==="matched").length,
+    unmatched:rows.filter(r=>r.vip.kind==="unmatched").length,
+    unknown:rows.filter(r=>!["matched","unmatched"].includes(r.vip.kind)).length};
+}
+
 // Member ids are service-specific. Carry the selected address across groups,
 // preferring the same Real identifier, without selecting a different IP.
 export function sharedMemberId(row: ServiceEvidence, selected: Member): string | undefined {
