@@ -85,6 +85,7 @@ backup-state.json
 *.csv
 *.sqlite*
 *.db
+/public/demo.html
 /connector/**/LabPins/
 /connector/**/ReadOnly23/
 /connector/**/l4-*.json
