@@ -1,0 +1,67 @@
+.fpc-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.55;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.fpc-heading {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.fpc-heading > div, .fpc-impact li > div {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+}
+.fpc-heading small, .fpc-meta, .fpc-impact p { color: var(--muted); }
+.fpc-heading strong, .fpc-impact strong, .fpc-review h3, .fpc-intent {
+  font-size: 15px;
+  color: var(--ink);
+}
+.fpc-heading strong { font-size: 17px; }
+.fpc-intent, .fpc-lock strong, .fpc-risk, .fpc-impact li, .fpc-review .fpc-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fpc-intent, .fpc-impact ul {
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.fpc-intent { padding: 9px 12px; }
+.fpc-intent strong { margin-right: auto; min-width: 0; }
+.fpc-on { color: var(--green); }
+.fpc-off { color: var(--red); }
+.fpc-meta, .fpc-impact, .fpc-lock ul, .fpc-risk { font-size: 13px; }
+.fpc-meta { margin-top: -6px; }
+.fpc-lock {
+  background: var(--warn-bg);
+  color: var(--warn);
+  padding: 12px 14px;
+  border-radius: 9px;
+}
+.fpc-lock ul { padding-left: 18px; margin: 4px 0; }
+.fpc-impact ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 220px;
+  overflow: auto;
+}
+.fpc-impact li { justify-content: space-between; padding: 10px 13px; }
+.fpc-impact li + li { border-top: 1px solid var(--line); }
+.fpc-impact li b, .fpc-intent svg, .fpc-risk svg { flex: none; }
+.fpc-impact summary { color: var(--blue); cursor: pointer; margin-top: 10px; }
+.fpc-risk { align-items: flex-start; }
+.fpc-risk svg { color: var(--warn); margin-top: 2px; }
+.fpc-footer { flex-wrap: wrap; }
+@media (max-width: 520px) {
+  .fpc-heading { grid-template-columns: minmax(0, 1fr); }
+  .fpc-impact li { flex-direction: column; align-items: flex-start; gap: 4px; }
+}

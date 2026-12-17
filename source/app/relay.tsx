@@ -142,6 +142,9 @@ export async function runRelay(
   if (requireReadOnly && (change || writable !== false || control))
     throw new Error("조회 전용 세션을 확인할 수 없어 수집을 중단했습니다.");
   const guarded = !!change && d.vendor === "Alteon";
+  const f5Member = !!change && d.vendor === "F5" && !!d.f5;
+  if (f5Member && (writable !== true || control !== "pool-member-v1" || d.f5?.control!=="pool-member-v1"))
+    throw new Error("F5 도우미에서 1회 승인 대기와 개별 웹 수집을 먼저 확인하세요.");
   if (guarded && (!change.scope || control !== "approved-v1" || writable !== true))
     throw new Error("PC의 1회 승인 대기 세션과 웹 수집을 확인하세요.");
   if (change && !writable)
@@ -149,7 +152,7 @@ export async function runRelay(
   const job = await jsonPost("/api/link", {
     deviceId,
     action: "begin",
-    kind: guarded ? "alteon-change-v1" : change ? "change" : "sync",
+    kind: f5Member ? "f5-member-v1" : guarded ? "alteon-change-v1" : change ? "change" : "sync",
     nonce,
     ...change,
   });
@@ -229,14 +232,14 @@ function F5BatchPanel({
       <div className="panel-head">
         <div>
           <h2>F5 BIG-IP 선택 조회</h2>
-          <p>조회 전용 도우미 {F5_BUILD} · HTTPS 443 · {ids.length} / {F5_BATCH_LIMIT}대 선택</p>
+          <p>도우미 {F5_BUILD} · 기본 조회 전용 · HTTPS 443 · {ids.length} / {F5_BATCH_LIMIT}대 선택</p>
         </div>
         <div className="connbuttons">
           <button className="btn" disabled={busy} onClick={open}>
             <Plus size={15} />장비 등록
           </button>
-          <a className="btn" href="/L4-Unify-F5-2.5.0-RO.zip" download>
-            <Download size={15} />F5 조회 도우미 받기
+          <a className="btn" href="/L4-Unify-F5-2.6.0.zip" download>
+            <Download size={15} />F5 도우미 2.6 받기
           </a>
         </div>
       </div>
@@ -249,6 +252,14 @@ function F5BatchPanel({
         관리 PC에서 Start-F5-Read.cmd를 실행하고 계정을 입력해 조회한 장비만 선택하세요.
         연결 확인은 PC 세션만 확인합니다. 선택 수집은 준비된 장비마다 한 번씩 실행하고 결과를 웹에 저장합니다.
       </p>
+      <details className="lab-help">
+        <summary>Pool 멤버 ENA/DIS · 한 건씩 승인</summary>
+        <p>서비스 · 서버 → 상세 보기 → Pool 멤버 ENA/DIS에서 공유 가상 서버와 차단 사유를 먼저 확인하세요.</p>
+        <p>승인된 변경 시간에만 Start-F5-Approved.cmd로 시작하고 한 장비의 ‘1회 승인 대기’를 선택합니다.
+          조회 후 5분 안에 아래 실장비 연결에서 해당 장비의 ‘지금 수집’을 누르세요. 일괄 수집은 조회 전용입니다.</p>
+        <p>사유와 대상 확인 후 PC 승인 창에서 최종 확인하세요. 일반 DIS는 기존 연결과 지속성 세션을 유지할 수 있습니다.
+          실제 쓰기 호환성은 미검증이며 강제 오프라인과 설정 저장은 지원하지 않습니다.</p>
+      </details>
       {inventory.map(item => {
         const block = f5Block(item);
         const checked = ids.includes(item.id);
@@ -483,7 +494,7 @@ export function RelayPanel({
                       ? "수집 지연"
                       : item.source === "live"
                         ? item.writable
-                          ? item.vendor === "Alteon" ? "PC 승인 필요" : "제어 모드"
+                          ? item.vendor === "Alteon" || item.f5 ? "PC 승인 필요" : "제어 모드"
                           : "조회 전용"
                         : item.paired
                           ? "첫 수집 대기"

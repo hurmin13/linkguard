@@ -8,6 +8,7 @@ import { canOperate } from "@/lib/policy";
 import { mbps, isUp, isDown } from "@/lib/operations";
 import { blockChange } from "@/lib/guards";
 import { activeAlteon, controlPlan, controlReadback } from "@/lib/alteon-control";
+import { f5Plan, f5Readback } from "@/lib/f5-control";
 
 const output = (data: unknown) =>
   Response.json(data, { headers: { "Cache-Control": "no-store" } });
@@ -295,7 +296,8 @@ export async function POST(request: Request) {
 
     const { device: d, services, members } = expand(device, link);
     if (b.action === "begin") {
-      const guarded = b.kind === "alteon-change-v1";
+      const memberJob = b.kind === "f5-member-v1";
+      const guarded = memberJob || b.kind === "alteon-change-v1";
       const change = guarded || b.kind === "change";
       if (!change && (b.kind !== "sync" || !owner)) throw adminOnly();
       if (typeof b.nonce !== "string" || !/^[a-f0-9]{48}$/.test(b.nonce))
@@ -333,7 +335,21 @@ export async function POST(request: Request) {
           enabled: Number(b.enabled),
           expected: m.enabled,
         };
-        if (guarded) {
+        if (memberJob) {
+          if (device.vendor!=="F5" || !d.f5) throw new ApiError(409, "BIG-IP 테넌트 수집본이 필요합니다.");
+          if (!owner && !(account.scope.all || account.scope.devices.includes(d.id)))
+            throw new ApiError(403, "장비 전체와 영향 서비스에 대한 권한이 필요합니다.");
+          const plan=f5Plan(d,s,m,services,members,account,now);
+          if (!plan.allowed) throw new ApiError(409,plan.blockers.join(" "));
+          if (Number(b.enabled)!==plan.desired || !s.group || !m.f5Path) throw collision();
+          Object.assign(detail, {
+            actor:actual.name, reason, revision:link.revision, pool:s.group,
+            fullPath:m.f5Path, ip:m.ip, realPort:m.port, expected:plan.expected,
+            affected:plan.affected.map(x=>x.split("/")[1]).sort()
+          });
+          target=d.name+" · Pool "+s.group+" · "+m.f5Path+" ("+m.ip+":"+m.port+
+            ") · 영향 가상 서버 "+plan.affected.length+"개";
+        } else if (guarded) {
           if (device.vendor !== "Alteon" || (b.scope !== "group" && b.scope !== "real"))
             throw new ApiError(400, "그룹 또는 Real 범위를 선택하세요.");
           if (!owner && !(account.scope.all || account.scope.devices.includes(d.id)))
@@ -441,13 +457,16 @@ export async function POST(request: Request) {
       : null;
     let failure: string | null = null,
       checkedAt = link.checkedAt;
-    const guarded = job.kind === "alteon-change-v1";
-    if (guarded && (device.vendor !== "Alteon" || link.revision !== job.revision))
+    const memberJob = job.kind === "f5-member-v1";
+    const guarded = memberJob || job.kind === "alteon-change-v1";
+    if (guarded && (device.vendor !== (memberJob ? "F5" : "Alteon") || link.revision !== job.revision ||
+        job.host !== device.mgmtIp || job.port !== link.port))
       throw collision();
     if (guarded && data) data.writable = false;
     const readback = guarded && response.ok === true ? snapshot.safeParse(response.snapshot) : null;
     if (guarded && response.ok === true && (!readback?.success || !data || response.writable !== false ||
-        !activeAlteon(readback.data) || !controlReadback(data,readback.data,job)))
+        (memberJob ? (!!readback.data.f5?.control || !f5Readback(data,readback.data,job)) :
+          !activeAlteon(readback.data) || !controlReadback(data,readback.data,job))))
       failure = "변경 후 전체 상태가 예상과 일치하지 않습니다. 재시도 전에 다시 수집하세요.";
     else if (response.ok !== true)
       failure = String(response.error || "장비 요청 실패").slice(0, 300);
@@ -460,7 +479,7 @@ export async function POST(request: Request) {
           "수집 결과의 필수 항목이나 중복된 객체를 확인하세요.",
         );
       const v = parsed.data;
-      if (v.f5 && (device.vendor !== "F5" || link.port !== 443 || response.writable !== false ||
+      if (v.f5 && (device.vendor !== "F5" || link.port !== 443 ||
           /f5[\s_.-]*os/i.test(device.name+" "+device.model)))
         throw new ApiError(422, "BIG-IP 테넌트의 등록 주소와 조회 전용 연결을 확인하세요.");
       if (v.alteon && device.vendor !== "Alteon")
@@ -508,11 +527,12 @@ export async function POST(request: Request) {
         services: readings,
         history,
         writable: !guarded && response.writable === true &&
+          (!v.f5 || v.f5.control === "pool-member-v1") &&
           (device.vendor !== "Alteon" || v.alteon?.control === "approved-v1"),
       };
       checkedAt = at;
     } else {
-      if (device.vendor === "Alteon" || job.kind !== "change") throw collision();
+      if (device.vendor === "Alteon" || data?.f5 || job.kind !== "change") throw collision();
       const m = member.safeParse(response.member);
       const prior = data?.members.find((x) => x.id === job.member);
       if (

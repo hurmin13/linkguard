@@ -360,7 +360,7 @@ function MapView({ state, selected, openService, openDevice }: Props) {
             </button>
             <button className="btn primary" onClick={() => openService(s)}>
               <SlidersHorizontal size={16} />
-              {d.f5 ? "서버 상세 · 조회 전용" : d.vendor === "Alteon" && d.source !== "demo" ? "서버 상세 · ENA/DIS 영향 확인" : "서버 상세 · ENA/DIS"}
+              {d.f5 ? "서버 상세 · Pool 멤버 ENA/DIS" : d.vendor === "Alteon" && d.source !== "demo" ? "서버 상세 · ENA/DIS 영향 확인" : "서버 상세 · ENA/DIS"}
             </button>
           </div>
           {(d.status === "offline" || d.stale) && (
@@ -435,6 +435,10 @@ function MapView({ state, selected, openService, openDevice }: Props) {
               ["세션 유지", s.persistence],
               ["SNAT", s.snat],
               ["그룹 참조", s.group ? samePool.length + "개" : "—"],
+                ...(d.f5 && target ? [
+                  ["Pool 모니터",s.f5Monitor??"미수집"],["Pool 멤버",target.f5Path??target.name],
+                  ["세션 정책", target.f5Session??"미수집"],["운영 상태",target.f5State??"미수집"],
+                ] : []),
               ...(d.vendor === "Alteon" && d.source === "live" && target ? [
                 ["Real 운영",target.operReal ?? "미수집"],
                 ["Real 후보 설정",target.realAdmin || "미확인"],

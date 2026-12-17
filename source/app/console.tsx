@@ -71,6 +71,8 @@ import { LabNotes, CoveragePanel, EventContext } from "./collection-status";
 import { AlteonNetwork } from "./alteon-network";
 import { scopedLive, roleLabel } from "@/lib/alteon";
 import { F5TenantPanel } from "./f5-tenants";
+import { F5ControlPanel } from "./f5-control-panel";
+import { F5NetworkDetails, F5NetworkCompare } from "./f5-network";
 import { Overview, Mark, Logo, vendorLabel } from "./overview";
 import { canOperate } from "@/lib/policy";
 import type {
@@ -862,6 +864,7 @@ export default function Console() {
     if (type === "services") {
       const devices = new Map(state.devices.map(d => [d.id, d]));
       const includeAlteon = filteredServices.some(s => liveAlteon(devices.get(s.deviceId)));
+      const includeF5 = filteredServices.some(s=>!!devices.get(s.deviceId)?.f5);
       rows = [
         [
           "장비명",
@@ -876,6 +879,7 @@ export default function Console() {
           includeAlteon ? "관리 상태 (Alteon 그룹 관리)" : "관리 상태",
           "Health",
           "데이터",
+          ...(includeF5 ? ["호스트명", "Pool 멤버 경로","F5 session","F5 state","Pool 모니터","Pool 멤버 수","F5 수집 시각 (UTC)"] : []),
           ...(includeAlteon ? ["Real 운영", "Real 후보 설정", "그룹 동작", "수집 상태", "수집 시각 (UTC)"] : []),
         ],
         ...filteredServices.flatMap((s) => {
@@ -884,6 +888,9 @@ export default function Console() {
             const row = [
               d?.name, d?.vendor, s.name, s.vip, s.port, s.group || "",
               m.name, m.ip, m.port, groupAdmin(m.enabled), m.health, d?.source,
+              ...(includeF5 ? d?.f5 ? [d.f5.hostname,m.f5Path??"미수집",m.f5Session??"미수집",
+                m.f5State??"미수집",s.f5Monitor??"미수집",s.f5PoolSize??"미수집",d.checkedAt??""] :
+                ["","","","","","",""] : []),
             ];
             if (!includeAlteon) return row;
             if (!d || !liveAlteon(d)) return [...row, "", "", "", "", ""];
@@ -962,6 +969,7 @@ export default function Console() {
     const d = state?.devices.find(d => d.id === s.deviceId);
     const ms = byService.get(s.id) || [];
     if (d && liveAlteon(d)) return recentSnapshot(d) ? alteonServiceStatus(ms) : "unknown";
+    if (d?.f5 && (d.f5.incomplete || (s.f5PoolSize!=null && s.f5PoolSize!==ms.length))) return "unknown";
     if (d && d.source !== "demo" && d.status !== "healthy") return "unknown";
     if (
       !ms.length ||
@@ -1544,6 +1552,7 @@ export default function Console() {
                   </section>
                 )}
               {isLive && page==="events" && <EventContext state={state} />}
+              {isLive && page==="config" && <F5NetworkCompare state={state} />}
               {isLive && ["dashboard","devices","services"].includes(page) &&
                 <F5TenantPanel state={state} open={item=>setModal({type:"device",item})}
                   connect={()=>navigate("integrations")} />}
@@ -1786,7 +1795,7 @@ export default function Console() {
                   </div>
                   <div className="table-footer">
                     <span>
-                      {filteredServices.length}개 서비스 · {tenantFocus ? "BIG-IP 테넌트 조회 전용 · 서버의 관리 상태와 Health를 구분합니다." : "상세 보기에서 서버 상태와 제어 가능 여부를 확인하세요."}
+                      {filteredServices.length}개 서비스 · {tenantFocus ? "상세 보기에서 Pool 멤버 ENA/DIS와 공유 영향을 확인하세요." : "상세 보기에서 서버 상태와 제어 가능 여부를 확인하세요."}
                     </span>
                   </div>
                 </section>
@@ -2102,6 +2111,7 @@ export default function Console() {
               ? (modal.item as Service).name
               : modal.type === "device"
                 ? (modal.item as Device).name
+                : modal.type === "f5Control" ? "F5 Pool 멤버 ENA/DIS"
                 : modal.type === "alteonControl"
                   ? "Alteon 서버 ENA/DIS 영향 확인"
                 : modal.type === "member"
@@ -2204,7 +2214,7 @@ export default function Console() {
                       {d.source === "demo"
                         ? "데모 제어"
                         : d.writable
-                          ? d.vendor === "Alteon" ? "PC 승인 필요" : "실장비 제어"
+                          ? d.vendor === "Alteon" || d.f5 ? "PC 승인 필요" : "실장비 제어"
                           : "조회 전용"}
                     </span>
                   </div>
@@ -2229,7 +2239,11 @@ export default function Console() {
                           </div>
                           <Badge status={m.health} />
                         </div>
-                        {liveAlteon(d) ? (
+                        {d.f5 ? (
+                          <p className="block-note">Pool {s.group} · 모니터 {s.f5Monitor ?? "미수집"}<br/>
+                            session {m.f5Session ?? "미수집"} · state {m.f5State ?? "미수집"}
+                            {!recentSnapshot(d) && " · 이전 수집본"}</p>
+                        ) : liveAlteon(d) ? (
                           <p className="block-note">
                             그룹 관리 {groupAdmin(m.enabled)} · Real 운영 {realOperation(m.operReal)} · Real 후보 설정 {m.realAdmin ?? "미수집"}<br />
                             그룹 동작 {m.groupRuntime ?? "미수집"} · 검사 설정 {m.check || "—"} · 운영 검사 {m.runtimeCheck || "—"}
@@ -2252,7 +2266,9 @@ export default function Console() {
                                   ? "ENA"
                                   : "DIS"}
                             </span>
-                            {d.vendor === "Alteon" && d.source === "live" ?
+                            {d.f5 ? <button className="btn compact" disabled={busy || loading}
+                              onClick={()=>setModal({type:"f5Control",item:m})}>Pool 멤버 ENA/DIS</button> :
+                            d.vendor === "Alteon" && d.source === "live" ?
                               <button className="btn compact" disabled={busy || loading}
                                 onClick={() => setModal({type:"alteonControl",item:m})}>
                                 ENA/DIS 영향 확인
@@ -2277,7 +2293,7 @@ export default function Console() {
                             </button>}
                           </div>
                         </div>
-                        {d.vendor !== "Alteon" && blockChange(d, m, ms) && (
+                        {!d.f5 && d.vendor !== "Alteon" && blockChange(d, m, ms) && (
                           <p className="block-note">{blockChange(d, m, ms)}</p>
                         )}
                       </div>
@@ -2291,6 +2307,17 @@ export default function Console() {
                 </div>
               );
             })()}
+          {modal.type === "f5Control" && (()=>{
+            const prior=modal.item as Member;
+            const m=state.members.find(x=>x.id===prior.id);
+            const s=state.services.find(x=>x.id===m?.serviceId);
+            const d=state.devices.find(x=>x.id===s?.deviceId);
+            if (!m || !s || !d?.f5 || d.source!=="live" || m.revision!==prior.revision)
+              return <p className="modal-body">수집본이 바뀌었습니다. Pool 멤버를 다시 확인하세요.</p>;
+            return <F5ControlPanel state={state} device={d} service={s} member={m} busy={busy||loading}
+              onCancel={()=>setModal({type:"service",item:s})}
+              onRequest={reason=>void act(()=>runRelay(d,{member:m.id,revision:m.revision,enabled:m.enabled===0,reason}))}/>;
+          })()}
           {modal.type === "alteonControl" && (() => {
             const selected = modal.item as Member;
             const m = state.members.find(x => x.id === selected.id);
@@ -2457,7 +2484,7 @@ export default function Console() {
                     <Vendor name={d.vendor} />
                     <div>
                       <h3>{d.alteon?.model || d.model}</h3>
-                      {d.f5 && <p>호스트명 {d.f5.hostname} · BIG-IP 테넌트 · 조회 전용</p>}
+                      {d.f5 && <p>호스트명 {d.f5.hostname} · BIG-IP 테넌트 · {d.writable?"PC 1회 승인 필요":"조회 전용"}</p>}
                       <p>{d.version}</p>
                     </div>
                     <DeviceBadge device={d} />
@@ -2514,6 +2541,7 @@ export default function Console() {
                       </div>
                     ))}
                   </div>{" "}
+                  {d.f5 && !d.restricted && !state.preview && <F5NetworkDetails device={d} preview={state.preview} />}
                   {d.alteon && !d.restricted && <>
                     <AlteonDetails facts={d.alteon} />
                     <AlteonNetwork facts={d.alteon} />
@@ -2637,6 +2665,10 @@ export default function Console() {
                 실행하려면 장비 전체 권한, 최근 수집, HA 확인, 작업 사유와 관리 PC의 1회 승인이 필요합니다.
                 결과가 미확인이면 재전송하지 말고 다시 수집하세요.
               </p>
+              <h3>BIG-IP Pool 멤버</h3>
+              <p>장비 연결에서 F5 도우미 2.6을 받으세요. 일반 실행은 조회 전용이며 장비 관리의 네트워크와 인증서, 서비스 맵의 모니터와 세션 정보를 확인할 수 있습니다.</p>
+              <p>서비스 · 서버에서 상세 보기 → Pool 멤버 ENA/DIS를 선택하면 같은 Pool을 사용하는 가상 서버가 표시됩니다.
+                실제 요청은 대상별 1회 승인과 정상 대체 서버 확인이 필요합니다. DIS 후에도 기존 연결과 지속성 세션은 유지될 수 있습니다.</p>
               <h3>장비 바로 접속</h3>
               <p>
                 ‘장비 관리’에서 실장비를 선택하면 HTTPS는 새 탭에서 관리 화면을

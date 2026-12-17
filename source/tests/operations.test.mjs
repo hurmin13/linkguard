@@ -62,6 +62,17 @@ test("rates use counter delta in bits and reject resets, long gaps and missing v
   ])
     assert.equal(mbps(...args), undefined);
 });
+test("F5 monitor changes and expiry coverage use observations only",()=>{
+  const device={...state.devices[0],f5:{incomplete:0,network:{certificates:{total:4,rows:[
+    {expirationDate:String(Math.floor(Date.now()/1000)-86400)},
+    {expirationDate:String(Math.floor(Date.now()/1000)+86400)},{expirationDate:"unavailable"}]}}}};
+  const list=incidents({...state,devices:[device]},defaults);
+  for (const tag of ["f5-expired","f5-soon","f5-cert-gap"]) assert.ok(list.some(row=>row.id.endsWith(tag)));
+  const changed=configRows({...state,services:[{...svc,f5Monitor:"/Common/tcp"}]},"d1");
+  assert.equal(changed.find(s=>s.type==="서비스").fields["Pool 모니터"],"/Common/tcp");
+  assert.equal(incidents({...state,devices:[{...device,restricted:true}]},defaults)
+    .some(row=>row.id.includes("f5-expired")),false);
+});
 test("configuration excludes health, connection gauges and device credentials", () => {
   const base = configRows(state, "d1");
   const config = configRows(

@@ -84,6 +84,26 @@ export function incidents(
       );
     else if (!device.restricted) {
       const facts = device.alteon;
+      if (device.f5) {
+        if (device.f5.incomplete) add("f5-partial","주의","BIG-IP 일부 조회 실패",
+          "관리 API "+device.f5.requests+"건 중 "+device.f5.incomplete+"건 실패 · PC 진단 확인");
+        if (!["Active","Standby","Standalone"].includes(device.haRole))
+          add("f5-role","주의","BIG-IP 역할 확인 필요","역할 "+(device.haRole||"미확인")+" · 멤버 제어 잠금");
+        if (!state.services.some(s=>s.deviceId===device.id))
+          add("f5-empty","정보","기본 Pool 매핑 없음","조회 계정에 보이는 Virtual Server와 기본 Pool 연결을 확인하세요.");
+        const certs=device.f5.network?.certificates;
+        if (certs) {
+          const now=Date.now();
+          const dates=certs.rows.map(c=>c.expirationDate).filter((v):v is string=>
+            !!v && /^[1-9]\d{8,11}$/.test(v) && Number(v)<=253402300799).map(v=>Number(v)*1000);
+          const expired=dates.filter(t=>t<=now).length;
+          const soon=dates.filter(t=>t>now && t<=now+30*86400000).length;
+          if (expired) add("f5-expired","주의","BIG-IP 만료 인증서", "수집 범위에서 "+expired+"건 만료 · 실제 서비스 사용 여부 확인");
+          if (soon) add("f5-soon","주의","BIG-IP 인증서 만료 예정","30일 이내 "+soon+"건 · 장비 상세에서 경로 확인");
+          if (dates.length!==certs.total)
+            add("f5-cert-gap","정보","인증서 만료일 일부 미확인","전체 "+certs.total+"건 중 해석 가능한 만료일 "+dates.length+"건");
+        }
+      }
       if (facts) {
         if (facts.vrrp.length && !["Active","Standby"].includes(device.haRole)) {
           const initialized=facts.vrrp.filter(r=>r.state==="init").length;
@@ -265,6 +285,7 @@ export function configRows(
         "분산 방식": s.algorithm,
         "세션 유지": s.persistence,
         SNAT: s.snat,
+        ...(s.f5Monitor!=null ? {"Pool 모니터":s.f5Monitor} : {}),
       },
     });
     for (const m of by.get(s.id) || []) {
@@ -275,6 +296,7 @@ export function configRows(
         name: s.name + " / " + m.name,
         fields: {
           서버: endpoint(m.ip, m.port),
+          ...(m.f5Path ? {"Pool 멤버 경로":m.f5Path} : {}),
           "관리 상태":
             m.enabled === 1 ? "ENA" : m.enabled === 0 ? "DIS" : "미확인",
         },

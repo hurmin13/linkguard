@@ -3,6 +3,7 @@ import { links } from "@/db/schema";
 import type { Device, Member, Service } from "./types";
 import { z } from "zod";
 import { alteonFacts } from "./alteon";
+import { f5Network } from "./f5-network";
 
 export const supported = ["F5", "Alteon", "A10", "NetScaler"];
 const id = z.string().regex(/^[a-f0-9]{32}$/);
@@ -15,6 +16,9 @@ const svc = z.object({
   port,
   protocol: label,
   group: label,
+  f5Policy: z.boolean().optional(),
+  f5PoolSize: z.number().int().min(0).max(9000).optional(),
+  f5Monitor: z.string().max(512).optional(),
   algorithm: label,
   persistence: label,
   snat: label,
@@ -39,6 +43,10 @@ export const member = z.object({
   sessions: z.number().int().nonnegative().nullable(),
   blocked: label,
   realAdmin: label.optional(),
+  f5Path: label.optional(),
+  f5Session: z.string().max(80).optional(),
+  f5State: z.string().max(80).optional(),
+  f5Ephemeral: z.boolean().optional(),
   operReal: z.enum(["ENA", "DIS", "미확인"]).optional(),
   groupRuntime: z.enum(["running", "failed", "disabled", "overloaded", "미확인"]).optional(),
   check: label.optional(),
@@ -52,6 +60,8 @@ export const snapshot = z
     alteon: alteonFacts.optional(),
     f5: z.object({
       kind: z.literal("bigip-tenant"),
+      control: z.literal("pool-member-v1").optional(),
+      network: f5Network.optional(),
       hostname: z.string().trim().min(1).max(255),
       requests: z.number().int().min(1).max(600),
       incomplete: z.number().int().min(0).max(600),
@@ -93,7 +103,7 @@ export function expand(d: Device, link: typeof links.$inferSelect | undefined) {
     ds.error = link.error || "";
     ds.checkedAt = link.checkedAt || "";
     ds.busy = link.until > Date.now();
-    if (link.job && !ds.busy && ["change","alteon-change-v1"].includes(JSON.parse(link.job).kind))
+    if (link.job && !ds.busy && ["change","alteon-change-v1","f5-member-v1"].includes(JSON.parse(link.job).kind))
       ds.error =
         "직전 변경 결과를 확인하지 못했습니다. 지금 수집으로 상태를 확인하세요.";
     ds.stale =
@@ -112,7 +122,7 @@ export function expand(d: Device, link: typeof links.$inferSelect | undefined) {
       ds.haRole = v.haRole;
       if (d.vendor === "F5" && v.f5) {
         ds.f5 = v.f5;
-        ds.writable = false;
+        ds.writable = v.writable === true && v.f5.control === "pool-member-v1" && !ds.stale && !ds.error;
       }
       if (d.vendor === "Alteon" && v.alteon) {
         ds.alteon = v.alteon;

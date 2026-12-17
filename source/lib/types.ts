@@ -27,7 +27,8 @@ export type Device = {
   throughput: number;
   source: string;
   alteon?: import("./alteon").AlteonFacts;
-  f5?: { kind:"bigip-tenant"; hostname:string; requests:number; incomplete:number };
+  f5?: { kind:"bigip-tenant"; hostname:string; requests:number; incomplete:number;
+         control?:"pool-member-v1"; network?:import("./f5-network").F5Network };
   lastSeen: string;
   restricted?: boolean;
   paired?: boolean;
@@ -60,6 +61,9 @@ export type Service = {
   persistence: string;
   snat: string;
   group?: string;
+  f5Policy?: boolean;
+  f5PoolSize?: number;
+  f5Monitor?: string;
   current?: number;
   rx?: number;
   tx?: number;
@@ -76,6 +80,10 @@ export type Member = {
   revision: number;
   blocked?: string;
   realAdmin?: string;
+  f5Path?: string;
+  f5Session?: string;
+  f5State?: string;
+  f5Ephemeral?: boolean;
   operReal?: string;
   groupRuntime?: string;
   check?: string;

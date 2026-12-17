@@ -12,7 +12,7 @@ export function F5TenantPanel({state,open,connect}:{
       <div className="panel-head">
         <div>
           <h2>BIG-IP 테넌트 <span className="count-pill">{devices.length}</span></h2>
-          <p>조회 전용 · 수집한 기본 Pool 기준입니다. Active 표시는 이중화 구성 여부를 보장하지 않습니다.</p>
+          <p>수집한 기본 Pool 기준입니다. 멤버 변경은 서비스 상세에서 한 건씩 검토합니다. Active만으로 이중화 여부를 판단할 수 없습니다.</p>
         </div>
         {state.account.role==="owner" && !state.preview &&
           <button className="btn compact" onClick={connect}>BIG-IP 선택 조회</button>}
@@ -29,7 +29,7 @@ export function F5TenantPanel({state,open,connect}:{
           const unknown=count(-1),unmeasured=health("unknown");
           return <tr key={d.id}>
             <td><button onClick={()=>open(d)} className="tenant-host"><strong>{d.f5!.hostname}</strong>
-              <small>{d.mgmtIp}</small></button></td>
+              <small>{d.mgmtIp} · {d.writable?"PC 승인 필요":"조회 전용"}</small></button></td>
             <td>{d.version || "미확인"}</td>
             <td>{d.haRole || "미확인"}</td>
             <td>{svcs.length} / {new Set(svcs.map(s=>s.group).filter(Boolean)).size}
