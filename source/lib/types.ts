@@ -23,6 +23,7 @@ export type Device = {
   haRole: string;
   status: string;
   cpu: number | null;
+  hardware?: import("./device-health").Hardware;
   connections: number;
   throughput: number;
   source: string;

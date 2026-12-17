@@ -24,6 +24,18 @@ function switchMember(s, id, actor, tick) {
     id, enabled: !m.enabled, revision: m.revision, reason: "정기 점검",
   }, actor, tick);
 }
+test("device warnings survive a cooler CPU reading and service accounts receive no hardware fields", () => {
+  const s = start();
+  for (const d of s.devices) d.hardware = { memoryPct: 12 };
+  const scoped = viewShow(s, "show-service");
+  assert.ok(scoped.devices.length && scoped.devices.every(d => d.restricted && d.hardware == null));
+  s.devices.find(d => d.id === "d5").cpu = 36;
+  const next = run(s, "/demo/collect", { deviceId: "d5" });
+  const a10 = next.devices.find(d => d.id === "d5");
+  assert.ok(a10.cpu < 80);
+  assert.equal(a10.status, "warning");
+});
+
 function totals(s) {
   const rows = report(s);
   for (const d of s.devices) {

@@ -150,6 +150,7 @@ export async function readState(request: Request): Promise<State> {
               connections: 0,
               throughput: 0,
               restricted: true,
+              hardware: undefined,
               alteon: undefined,
               f5: undefined,
               writable: false,

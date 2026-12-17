@@ -1,0 +1,33 @@
+.device-health { margin:0 0 18px; color:var(--ink); font-variant-numeric:tabular-nums; }
+.dh-head, .dh-caption, .dh-slots { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.dh-head { justify-content:space-between; margin-bottom:10px; }
+.dh-head h4 { font-size:16px; margin:0; }
+.dh-head span, .device-health p { color:var(--muted); font-size:13px; margin:0; }
+.dh-head [data-source=demo] { color:var(--blue); }
+.dh-head [data-source=previous], .device-health .dh-warn { color:var(--warn); }
+.device-health .dh-warn { margin:0 0 9px; }
+.dh-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.dh-card { background:var(--paper); border:1px solid var(--line); border-radius:12px; padding:13px 15px; overflow-wrap:anywhere; }
+.dh-caption { font-size:14px; font-weight:600; line-height:1.25; color:var(--text); word-break:keep-all; }
+.dh-caption svg { color:var(--blue); }
+.dh-card strong { display:block; font-size:25px; line-height:1.2; margin-top:7px; }
+.dh-card strong small { font-size:16px; font-weight:550; }
+.dh-card strong.dh-empty { color:var(--muted); font-size:16px; font-weight:500; margin:12px 0 4px; }
+.dh-track { border-radius:6px; overflow:hidden; background:var(--line); height:6px; margin-top:9px; }
+.dh-track i { display:block; height:100%; border-radius:inherit; }
+.dh-slots { margin-top:8px; gap:5px; }
+.dh-slots span { background:var(--soft); color:var(--muted); border-radius:5px; font-size:12px; padding:3px 7px; font-weight:600; }
+.device-health [data-reading=ok] { color:var(--green); background:var(--green-bg); }
+.device-health [data-reading=warning] { color:var(--warn); background:var(--warn-bg); }
+.device-health [data-reading=fault], .device-health [data-reading=critical] { color:var(--red); background:var(--red-bg); }
+.dh-sensors, .device-health .dh-grid + p { margin-top:9px; font-size:13px; }
+.dh-sensors summary { color:var(--blue); cursor:pointer; width:fit-content; font-weight:550; }
+.dh-sensors > div { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:12px; padding:7px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.dh-sensors > div span:last-child { padding:2px 6px; border-radius:5px; }
+@media (max-width:520px) {
+ .dh-grid { gap:7px; }
+ .dh-card { padding:11px 9px; }
+ .dh-caption { font-size:13px; gap:4px; }
+ .dh-card strong { font-size:22px; }
+ .dh-slots span { padding:3px 5px; }
+}

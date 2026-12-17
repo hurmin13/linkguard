@@ -1,4 +1,5 @@
 import { samples } from "./samples";
+import { deviceHealth } from "./device-health";
 import { canOperate, canViewDevice, canViewService, validScope } from "./policy";
 import { isUp, isDown } from "./operations";
 import type { Account, Audit, Device, Member, Scope, Service, State } from "./types";
@@ -150,6 +151,7 @@ export function viewShow(state: State, accountID = ""): State {
     .filter(d => canViewDevice(account, d.id) || parents.has(d.id))
     .map(d => canViewDevice(account, d.id) ? d : {
       ...d, cpu: null, connections: 0, throughput: 0, version: "미확인", restricted: true,
+      hardware: undefined, alteon: undefined, f5: undefined,
       history: [], software: undefined, writable: false, error: "", note: "",
     });
   return { ...state, account, preview: true, accounts: [], services, devices,
@@ -218,8 +220,13 @@ function collect(state: State, d: Device, now: number) {
     d.connections = Math.round(d.connections * ratio);
     d.throughput = num(d.throughput * ratio);
   }
-  d.status = (d.cpu ?? 0) >= 80 ? "warning" : "healthy";
   delete d.error;
+  d.status = "healthy";
+  const health = deviceHealth(d);
+  if ((d.cpu ?? 0) >= 80 || health?.supplies.some(s => s.status === "fault") ||
+      health?.temperatures.some(t => t.status === "warning" || t.status === "critical")) {
+    d.status = "warning";
+  }
   snapshot(state, d, now);
 }
 

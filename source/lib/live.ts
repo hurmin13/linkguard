@@ -3,6 +3,7 @@ import { links } from "@/db/schema";
 import type { Device, Member, Service } from "./types";
 import { z } from "zod";
 import { alteonFacts } from "./alteon";
+import { hardwareSchema } from "./device-health";
 import { f5Network } from "./f5-network";
 
 export const supported = ["F5", "Alteon", "A10", "NetScaler"];
@@ -58,6 +59,7 @@ export const snapshot = z
     members: z.array(member).max(9000),
     haRole: label,
     alteon: alteonFacts.optional(),
+    hardware: hardwareSchema.optional().catch(undefined),
     f5: z.object({
       kind: z.literal("bigip-tenant"),
       control: z.literal("pool-member-v1").optional(),
@@ -133,6 +135,7 @@ export function expand(d: Device, link: typeof links.$inferSelect | undefined) {
         ds.software = v.software;
       }
       ds.cpu = v.cpu ?? null;
+      ds.hardware = v.hardware;
       ds.lastSeen = link.checkedAt || d.lastSeen;
       for (const { inBits: _in, outBits: _out, ...s } of v.services)
         services.push({ ...s, id: liveId(d.id, s.id), deviceId: d.id });

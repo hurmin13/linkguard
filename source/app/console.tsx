@@ -69,6 +69,7 @@ import { AlteonControlPanel, groupAdmin, realOperation } from "./alteon-control-
 import { availability as alteonAvailability } from "@/lib/operations";
 import { alteonCandidates, collectAlteon } from "@/lib/alteon";
 import { AlteonDetails } from "./alteon";
+import { DeviceHealth } from "./device-health";
 import { AlteonPanel } from "./alteon-panel";
 import { LabNotes, CoveragePanel, EventContext } from "./collection-status";
 import { AlteonNetwork } from "./alteon-network";
@@ -2591,6 +2592,8 @@ export default function Console({show}: { show?: typeof Show } = {}) {
                     </div>
                     <DeviceBadge device={d} />
                   </div>
+                  <DeviceHealth key={d.id} device={d}
+                    stamp={d.checkedAt ? date(d.checkedAt) : d.source === "demo" ? date(d.lastSeen) : ""} />
                   {!stage && <DeviceAccess
                     key={d.id + "/" + (d.port ?? 443)}
                     device={d}
@@ -2615,7 +2618,6 @@ export default function Console({show}: { show?: typeof Show } = {}) {
                       ["설치 위치", d.zone],
                       ["고객사 / 조직", d.organization],
                       ["HA 역할", roleLabel(d)],
-                      [d.alteon ? "MP CPU (4초)" : "CPU", d.cpu === null ? "—" : `${d.cpu}%`],
                       [
                         d.source === "demo" ? "세션" : "수집한 VIP 연결 합계",
                         d.restricted

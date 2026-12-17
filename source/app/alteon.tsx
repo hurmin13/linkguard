@@ -5,7 +5,6 @@ export function AlteonDetails({ facts }: { facts: AlteonFacts }) {
     ["실제 호스트명", facts.hostname],
     ["장비 응답 모델", facts.model],
     ["가동 시간", facts.uptime],
-    ["MP 메모리 사용률", facts.memory == null ? "—" : facts.memory + "%"],
     ["SLB 세션", facts.sessions],
     ["CPS", facts.cps],
     ["처리량 (장비 원값)", facts.throughput],
